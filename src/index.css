@@ -1,0 +1,99 @@
+@import 'highlight.js/styles/github.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 240 10% 3.9%;
+    --card: 0 0% 100%;
+    --card-foreground: 240 10% 3.9%;
+    --primary: 243 75% 59%;
+    --primary-foreground: 0 0% 98%;
+    --secondary: 240 4.8% 95.9%;
+    --secondary-foreground: 240 5.9% 10%;
+    --muted: 240 4.8% 95.9%;
+    --muted-foreground: 240 3.8% 46.1%;
+    --accent: 240 4.8% 95.9%;
+    --accent-foreground: 240 5.9% 10%;
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 240 5.9% 90%;
+    --input: 240 5.9% 90%;
+    --ring: 243 75% 59%;
+    --radius: 0.5rem;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    width: 420px;
+  }
+}
+
+/* Readable typography for the rendered Markdown preview pane. */
+.markdown-preview {
+  @apply text-sm leading-relaxed;
+}
+.markdown-preview h1 {
+  @apply mb-3 mt-4 border-b pb-1 text-xl font-bold first:mt-0;
+}
+.markdown-preview h2 {
+  @apply mb-2 mt-4 border-b pb-1 text-lg font-semibold first:mt-0;
+}
+.markdown-preview h3 {
+  @apply mb-2 mt-3 text-base font-semibold;
+}
+.markdown-preview h4,
+.markdown-preview h5,
+.markdown-preview h6 {
+  @apply mb-1 mt-3 text-sm font-semibold;
+}
+.markdown-preview p {
+  @apply mb-3;
+}
+.markdown-preview ul {
+  @apply mb-3 list-disc pl-5;
+}
+.markdown-preview ol {
+  @apply mb-3 list-decimal pl-5;
+}
+.markdown-preview li {
+  @apply mb-1;
+}
+.markdown-preview a {
+  @apply text-primary underline underline-offset-2;
+}
+.markdown-preview blockquote {
+  @apply mb-3 border-l-4 border-border pl-3 italic text-muted-foreground;
+}
+.markdown-preview pre {
+  @apply mb-3 overflow-x-auto rounded-md border bg-muted p-3 text-xs;
+}
+.markdown-preview code {
+  @apply rounded bg-muted px-1 py-0.5 font-mono text-xs;
+}
+.markdown-preview pre code {
+  @apply bg-transparent p-0;
+}
+.markdown-preview img {
+  @apply mb-3 h-auto max-w-full rounded-md border;
+}
+.markdown-preview table {
+  @apply mb-3 w-full border-collapse text-xs;
+}
+.markdown-preview th,
+.markdown-preview td {
+  @apply border px-2 py-1 text-left;
+}
+.markdown-preview th {
+  @apply bg-muted font-semibold;
+}
+.markdown-preview hr {
+  @apply my-4 border-border;
+}

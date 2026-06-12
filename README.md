@@ -1,0 +1,127 @@
+# Page to Markdown
+
+A Chrome extension (Manifest V3) that converts the active webpage into clean, readable Markdown — **entirely locally, with no network calls**.
+
+## Features
+
+- **One-click conversion** — extracts the primary readable content with Mozilla Readability and converts it to GFM Markdown with Turndown.
+- **Noise stripping** — navs, sidebars, footers, cookie banners, newsletter forms, and ad containers are removed before parsing.
+- **Code blocks with language detection** — explicit class hints (`language-js`, `lang-python`, `hljs-typescript`) are used first; otherwise highlight.js auto-detects across a restricted 19-language subset, falling back to an untagged fence on low confidence.
+- **Markdown / Preview tabs** — raw Markdown in a read-only textarea, plus a rendered preview (react-markdown + remark-gfm + rehype-highlight).
+- **Copy & Download** — copy to clipboard or download as a `.md` file named from the slugified page title (e.g. `understanding-javascript-closures.md`).
+- **Five output toggles** (persisted via `chrome.storage.sync`, all on by default):
+  - **Include Metadata** — YAML frontmatter with title, source URL, and export date.
+  - **Include Table of Contents** — nested, GitHub-anchor-linked outline of the headings.
+  - **Preserve Images** — `![alt](absolute-url)` with lazy-load (`data-src`/`srcset`) fallback; off drops images.
+  - **Preserve Links** — links with relative URLs resolved to absolute; off unwraps to plain text.
+  - **Detect Code Language** — off emits untagged fences.
+- **GFM tables** — with a plain-text fallback for tables using `rowspan`/`colspan` or nesting, which GFM cannot express.
+- **Callout detection** — elements classed/roled `note|warning|tip|important|info|callout|admonition` become typed blockquotes (`> Warning: …`).
+
+## Tech Stack
+
+TypeScript (strict) · React 18 · Vite + @crxjs/vite-plugin · Tailwind CSS · shadcn/ui-style components · lucide-react · Sonner · @mozilla/readability · turndown + turndown-plugin-gfm · react-markdown + remark-gfm + rehype-highlight · highlight.js · Vitest
+
+## Development Setup
+
+```bash
+npm install
+npm run dev        # Vite dev server with CRXJS HMR (popup only)
+npm test           # Vitest unit tests
+npm run typecheck  # tsc --noEmit
+```
+
+## Build
+
+```bash
+npm run build
+```
+
+This runs three steps:
+
+1. `tsc --noEmit` — strict type check.
+2. `vite build` — CRXJS builds the popup, manifest, and assets into `dist/`.
+3. `vite build --config vite.content.config.ts` — a second pass bundles `src/content/extract.ts` (which embeds Readability) into `dist/content/extract.js` as a self-contained IIFE. Injected scripts can't use ES module imports, so this file must be bundled separately; CRXJS only manages entries declared in the manifest, and this extension deliberately declares no `content_scripts` (see Architecture).
+
+Placeholder icons can be regenerated with `node scripts/generate-icons.mjs`.
+
+> **CRXJS note:** `@crxjs/vite-plugin@2.6.1` (stable) installed and built cleanly with Vite 5, so the manual multi-entry fallback described in the spec was not needed — except for the on-demand content script, which is intentionally outside CRXJS's scope as described above.
+
+## Load into Chrome
+
+1. Run `npm run build`.
+2. Open `chrome://extensions`.
+3. Enable **Developer mode** (top-right toggle).
+4. Click **Load unpacked** and select the `dist/` folder.
+5. Pin the extension and click its icon on any article page, then press **Generate Markdown**.
+
+## Permissions
+
+| Permission | Why |
+|---|---|
+| `activeTab` | Grants temporary access to the tab you invoke the extension on — no host permissions needed. |
+| `scripting` | Injects the extraction script on demand with `chrome.scripting.executeScript`. |
+| `downloads` | Saves the generated `.md` file via `chrome.downloads.download`. |
+| `storage` | Persists the five settings toggles with `chrome.storage.sync`. This is the only addition beyond the minimal set, and it stores nothing but boolean preferences. |
+
+There are **no host permissions** and no background service worker — nothing required one.
+
+## Architecture
+
+```
+popup (React)                         page (isolated world)
+┌────────────────────────────┐        ┌───────────────────────────────┐
+│ Generate Markdown          │ 1. inject files: content/extract.js    │
+│  ├─ chrome.scripting ──────┼──────► │ clone document, pre-clean,    │
+│  │                         │        │ Readability.parse()           │
+│  ├─ chrome.scripting ──────┼──────► │ window.__pageToMarkdownExtract│
+│  │   (func call)           │ ◄──────┼── serializable payload        │
+│  ▼                         │        └───────────────────────────────┘
+│ Turndown + GFM + custom    │
+│ rules → frontmatter → TOC  │
+│  ├─ Copy  (navigator.clipboard, execCommand fallback)
+│  └─ Download (Blob URL + chrome.downloads, created in popup —
+│      MV3 service workers have no URL.createObjectURL)
+└────────────────────────────┘
+```
+
+Key MV3 decisions:
+
+- **No `content_scripts` in the manifest.** The extractor is injected on demand (`activeTab` + `scripting`), keeping host permissions at zero.
+- **Readability runs in the page context** against a `document.cloneNode(true)` copy, because Readability mutates the DOM it parses and needs a live DOM (it is never run in the popup or a worker).
+- **The injected script returns only serializable data** (title, byline, URL, article HTML, text length). All Turndown conversion, TOC building, metadata, and language detection happen in the popup, where the npm bundle lives.
+- **Two-step injection:** the bundled file exposes a function on `window` (isolated world), and a second `executeScript({ func })` call invokes it — `func` injection serializes return values cleanly, which file injection does not guarantee.
+- **Thin-content retry:** if extraction yields < 200 characters, it retries once after 1 s (dynamic pages), then shows the thin result with a warning.
+
+## Error Handling
+
+| Condition | Behavior |
+|---|---|
+| Restricted page (`chrome://`, `about:`, Web Store, …) | Inline "This page can't be converted" message; no injection attempted |
+| Injection fails | Toast: "Could not access page" |
+| No readable content | Inline message with a suggestion to try another page |
+| Thin result (< 200 chars) | One retry after 1 s, then a visible warning |
+| Clipboard failure | `execCommand('copy')` fallback, then an error toast suggesting manual copy |
+| Download failure | Error toast including the reason from `chrome.runtime.lastError` |
+| Conversion throws | Toast: "Markdown generation failed" + console log |
+
+## Privacy
+
+Everything runs locally in your browser. The extension makes **no network requests**, sends page content nowhere, and stores nothing except your five toggle preferences (in `chrome.storage.sync`).
+
+## Limitations
+
+- Readability targets article-like pages; web apps, dashboards, and image-heavy pages may yield little or no content.
+- Tables with `rowspan`/`colspan` or nested tables are downgraded to plain-text lines (GFM cannot express them).
+- Language auto-detection is heuristic; ambiguous snippets are left untagged by design (relevance < 5).
+- The popup bundle is ~600 kB minified (highlight.js + react-markdown dominate); fine for an extension popup but flagged by Vite's chunk-size warning.
+- shadcn's Tooltip was skipped in favor of native `title` hints on the settings labels (avoids an extra Radix dependency for marginal value).
+- `npm run dev` HMR covers the popup only; changes to `src/content/extract.ts` require a rebuild.
+
+## Future Enhancements
+
+- Context-menu "Convert selection to Markdown".
+- Keyboard shortcut (`commands`) for one-keystroke export.
+- Per-site extraction overrides (custom noise selectors).
+- Optional image downloading alongside the `.md` file.
+- Batch export of all open tabs.

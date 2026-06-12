@@ -1,0 +1,163 @@
+import TurndownService from 'turndown';
+import { gfm } from 'turndown-plugin-gfm';
+import type { ExtractionSuccess, Settings } from '@/types';
+import { detectLanguage, languageFromClass } from '@/code/language-detector';
+import { buildFrontmatter } from '@/markdown/metadata';
+import { buildToc } from '@/markdown/toc';
+import { calloutType } from '@/markdown/callouts';
+import { isComplexTable, tableToPlainText } from '@/markdown/tables';
+import { imageAltText, resolveImageUrl } from '@/markdown/images';
+
+const CALLOUT_CONTAINERS = new Set(['DIV', 'SECTION', 'ASIDE', 'P', 'BLOCKQUOTE']);
+
+/** Containers used by syntax highlighters whose classes may carry a hint. */
+const HIGHLIGHT_ANCESTOR_SELECTOR =
+  '[class*="language-"], [class*="lang-"], .highlight, .hljs, .codehilite, .sourceCode';
+
+function codeLanguage(pre: Element, settings: Settings): string {
+  if (!settings.detectCodeLanguage) return '';
+
+  const codeEl = pre.querySelector('code');
+  // 1. Explicit class hints on <code>, <pre>, or a highlighter ancestor.
+  const hint =
+    languageFromClass(codeEl?.getAttribute('class')) ??
+    languageFromClass(pre.getAttribute('class')) ??
+    languageFromClass(pre.closest(HIGHLIGHT_ANCESTOR_SELECTOR)?.getAttribute('class'));
+  if (hint) return hint;
+
+  // 2. highlight.js auto-detection over the restricted subset;
+  //    low confidence yields '' (untagged fence).
+  return detectLanguage((codeEl ?? pre).textContent ?? '') ?? '';
+}
+
+function fencedCodeBlock(pre: Element, settings: Settings): string {
+  const text = ((pre.querySelector('code') ?? pre).textContent ?? '').replace(/\n$/, '');
+  const longestRun = text.match(/`+/g)?.reduce((m, r) => Math.max(m, r.length), 0) ?? 0;
+  const fence = '`'.repeat(Math.max(3, longestRun + 1));
+  return `\n\n${fence}${codeLanguage(pre, settings)}\n${text}\n${fence}\n\n`;
+}
+
+export function createTurndown(settings: Settings, baseUrl: string): TurndownService {
+  const service = new TurndownService({
+    headingStyle: 'atx',
+    codeBlockStyle: 'fenced',
+    bulletListMarker: '-',
+    emDelimiter: '*',
+    hr: '---',
+  });
+  service.remove(['script', 'style']);
+
+  // Rule order matters: rules added later take precedence over earlier ones,
+  // so custom rules come after the GFM plugin to override its table handling.
+  gfm(service);
+
+  // Turndown's default list prefix is "-   " (three spaces); emit the
+  // conventional single space instead, keeping nested-list indentation valid.
+  service.addRule('listItem', {
+    filter: 'li',
+    replacement: (content, node, options) => {
+      const body = content
+        .replace(/^\n+/, '')
+        .replace(/\n+$/, '\n')
+        .replace(/\n/gm, '\n    ');
+      let prefix = `${options.bulletListMarker} `;
+      const parent = node.parentNode as HTMLElement | null;
+      if (parent?.nodeName === 'OL') {
+        const start = parent.getAttribute('start');
+        const index = Array.prototype.indexOf.call(parent.children, node);
+        prefix = `${start ? Number(start) + index : index + 1}. `;
+      }
+      return prefix + body + (node.nextSibling && !/\n$/.test(body) ? '\n' : '');
+    },
+  });
+
+  service.addRule('complexTableFallback', {
+    filter: (node) => node.nodeName === 'TABLE' && isComplexTable(node),
+    replacement: (_content, node) => `\n\n${tableToPlainText(node as Element)}\n\n`,
+  });
+
+  service.addRule('fencedCodeWithLanguage', {
+    filter: (node) =>
+      node.nodeName === 'PRE' ||
+      // Bare <code> blocks that are direct children of highlighter containers.
+      (node.nodeName === 'CODE' &&
+        node.parentElement?.nodeName !== 'PRE' &&
+        /\n/.test(node.textContent ?? '')),
+    replacement: (_content, node) => fencedCodeBlock(node as Element, settings),
+  });
+
+  service.addRule('callout', {
+    filter: (node) =>
+      CALLOUT_CONTAINERS.has(node.nodeName) && calloutType(node as Element) !== null,
+    replacement: (content, node) => {
+      const type = calloutType(node as Element) ?? 'Note';
+      const body = content.trim().replace(/^>\s?/gm, '');
+      if (!body) return '';
+      const quoted = `${type}: ${body}`
+        .split('\n')
+        .map((line) => (line.trim() ? `> ${line}` : '>'))
+        .join('\n');
+      return `\n\n${quoted}\n\n`;
+    },
+  });
+
+  service.addRule('image', {
+    filter: 'img',
+    replacement: (_content, node) => {
+      if (!settings.preserveImages) return '';
+      const url = resolveImageUrl(node as Element, baseUrl);
+      if (!url) return '';
+      const alt = imageAltText(node as Element).replace(/([[\]])/g, '\\$1');
+      return `![${alt}](${url})`;
+    },
+  });
+
+  service.addRule('link', {
+    filter: (node) => node.nodeName === 'A',
+    replacement: (content, node) => {
+      if (!settings.preserveLinks) return content;
+      const href = (node as Element).getAttribute('href');
+      if (!href || href.startsWith('javascript:')) return content;
+      let absolute: string;
+      try {
+        absolute = new URL(href, baseUrl).href;
+      } catch {
+        return content;
+      }
+      return content.trim() ? `[${content}](${absolute})` : '';
+    },
+  });
+
+  return service;
+}
+
+/**
+ * Full pipeline: article HTML → Markdown body, plus optional frontmatter,
+ * title heading, and table of contents according to the settings.
+ */
+export function convertToMarkdown(
+  payload: ExtractionSuccess,
+  settings: Settings,
+  now: Date = new Date(),
+): string {
+  const service = createTurndown(settings, payload.url);
+  let body = service.turndown(payload.html).trim();
+
+  // Readability strips the page <h1>; restore the title so the heading
+  // hierarchy starts at h1 (skip if the content already leads with one).
+  if (payload.title && !/^#\s/.test(body)) {
+    body = `# ${payload.title}\n\n${body}`;
+  }
+
+  const parts: string[] = [];
+  if (settings.includeMetadata) {
+    parts.push(buildFrontmatter(payload.title, payload.url, now));
+  }
+  if (settings.includeToc) {
+    const toc = buildToc(body);
+    if (toc) parts.push(toc);
+  }
+  parts.push(body);
+
+  return `${parts.join('\n\n')}\n`;
+}

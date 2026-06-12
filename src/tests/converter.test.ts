@@ -1,0 +1,221 @@
+import { describe, expect, it } from 'vitest';
+import { convertToMarkdown } from '@/markdown/converter';
+import { calloutType } from '@/markdown/callouts';
+import { isComplexTable, tableToPlainText } from '@/markdown/tables';
+import { imageAltText, resolveImageUrl } from '@/markdown/images';
+import { DEFAULT_SETTINGS, type ExtractionSuccess, type Settings } from '@/types';
+
+const BASE_URL = 'https://example.com/articles/post';
+
+function payload(html: string, title = 'Test Article'): ExtractionSuccess {
+  return { ok: true, title, byline: null, url: BASE_URL, html, textLength: 1000 };
+}
+
+function settings(overrides: Partial<Settings> = {}): Settings {
+  return { ...DEFAULT_SETTINGS, ...overrides };
+}
+
+function el(html: string): Element {
+  const div = document.createElement('div');
+  div.innerHTML = html;
+  return div.firstElementChild as Element;
+}
+
+const NO_EXTRAS: Partial<Settings> = { includeMetadata: false, includeToc: false };
+
+describe('convertToMarkdown', () => {
+  it('converts headings, paragraphs and lists', () => {
+    const md = convertToMarkdown(
+      payload('<h2>Section</h2><p>Hello <strong>world</strong></p><ul><li>a</li><li>b</li></ul>'),
+      settings(NO_EXTRAS),
+    );
+    expect(md).toContain('# Test Article');
+    expect(md).toContain('## Section');
+    expect(md).toContain('Hello **world**');
+    expect(md).toContain('- a\n- b');
+  });
+
+  it('does not duplicate the title when content starts with an h1', () => {
+    const md = convertToMarkdown(payload('<h1>Test Article</h1><p>x</p>'), settings(NO_EXTRAS));
+    expect(md.match(/^# /gm)).toHaveLength(1);
+  });
+
+  it('prepends frontmatter when includeMetadata is on', () => {
+    const md = convertToMarkdown(
+      payload('<p>x</p>'),
+      settings({ includeToc: false }),
+      new Date('2026-06-12T00:00:00Z'),
+    );
+    expect(md.startsWith('---\ntitle: "Test Article"\n')).toBe(true);
+    expect(md).toContain('source: "https://example.com/articles/post"');
+    expect(md).toContain('exported_at: "2026-06-12"');
+  });
+
+  it('inserts a TOC after frontmatter when includeToc is on', () => {
+    const md = convertToMarkdown(
+      payload('<h2>Alpha</h2><p>x</p><h2>Beta</h2>'),
+      settings({ includeMetadata: false }),
+    );
+    const tocIndex = md.indexOf('## Table of Contents');
+    expect(tocIndex).toBeGreaterThanOrEqual(0);
+    expect(tocIndex).toBeLessThan(md.indexOf('# Test Article'));
+    expect(md).toContain('- [Alpha](#alpha)');
+    expect(md).toContain('- [Beta](#beta)');
+  });
+
+  it('resolves relative links to absolute when preserveLinks is on', () => {
+    const md = convertToMarkdown(
+      payload('<p><a href="/about">About</a></p>'),
+      settings(NO_EXTRAS),
+    );
+    expect(md).toContain('[About](https://example.com/about)');
+  });
+
+  it('unwraps links to plain text when preserveLinks is off', () => {
+    const md = convertToMarkdown(
+      payload('<p><a href="/about">About</a> page</p>'),
+      settings({ ...NO_EXTRAS, preserveLinks: false }),
+    );
+    expect(md).toContain('About page');
+    expect(md).not.toContain('[About]');
+  });
+
+  it('resolves image URLs and falls back to data-src, with default alt', () => {
+    const md = convertToMarkdown(
+      payload('<p><img src="../img/cat.png" alt="A cat"><img data-src="lazy.png"></p>'),
+      settings(NO_EXTRAS),
+    );
+    expect(md).toContain('![A cat](https://example.com/img/cat.png)');
+    expect(md).toContain('![Image](https://example.com/articles/lazy.png)');
+  });
+
+  it('drops images when preserveImages is off', () => {
+    const md = convertToMarkdown(
+      payload('<p>before <img src="x.png" alt="pic"> after</p>'),
+      settings({ ...NO_EXTRAS, preserveImages: false }),
+    );
+    expect(md).not.toContain('![');
+    expect(md).toContain('before  after');
+  });
+
+  it('emits a language-tagged fence from an explicit class hint', () => {
+    const md = convertToMarkdown(
+      payload('<pre><code class="language-js">const x = 1;</code></pre>'),
+      settings(NO_EXTRAS),
+    );
+    expect(md).toContain('```javascript\nconst x = 1;\n```');
+  });
+
+  it('auto-detects obvious code when there is no class hint', () => {
+    const code = 'def greet(name):\n    print(f"hello {name}")\n\nif __name__ == "__main__":\n    greet("world")';
+    const md = convertToMarkdown(
+      payload(`<pre><code>${code}</code></pre>`),
+      settings(NO_EXTRAS),
+    );
+    expect(md).toContain('```python\n');
+  });
+
+  it('emits untagged fences when detectCodeLanguage is off', () => {
+    const md = convertToMarkdown(
+      payload('<pre><code class="language-js">const x = 1;</code></pre>'),
+      settings({ ...NO_EXTRAS, detectCodeLanguage: false }),
+    );
+    expect(md).toContain('```\nconst x = 1;\n```');
+    expect(md).not.toContain('```javascript');
+  });
+
+  it('emits untagged fences for low-confidence snippets', () => {
+    const md = convertToMarkdown(
+      payload('<pre><code>plain words here</code></pre>'),
+      settings(NO_EXTRAS),
+    );
+    expect(md).toContain('```\nplain words here\n```');
+  });
+
+  it('converts simple tables to GFM', () => {
+    const md = convertToMarkdown(
+      payload(
+        '<table><thead><tr><th>Name</th><th>Age</th></tr></thead><tbody><tr><td>Ann</td><td>3</td></tr></tbody></table>',
+      ),
+      settings(NO_EXTRAS),
+    );
+    expect(md).toContain('| Name | Age |');
+    expect(md).toContain('| Ann | 3 |');
+  });
+
+  it('downgrades complex tables (colspan) to plain-text lines', () => {
+    const md = convertToMarkdown(
+      payload(
+        '<table><tr><td colspan="2">Header</td></tr><tr><td>a</td><td>b</td></tr></table>',
+      ),
+      settings(NO_EXTRAS),
+    );
+    expect(md).not.toContain('|');
+    expect(md).toContain('Header');
+    expect(md).toContain('a — b');
+  });
+
+  it('converts blockquotes', () => {
+    const md = convertToMarkdown(payload('<blockquote>quoted text</blockquote>'), settings(NO_EXTRAS));
+    expect(md).toContain('> quoted text');
+  });
+
+  it('renders callout boxes as typed blockquotes', () => {
+    const md = convertToMarkdown(
+      payload('<div class="alert warning">Mind the gap.</div>'),
+      settings(NO_EXTRAS),
+    );
+    expect(md).toContain('> Warning: Mind the gap.');
+  });
+
+  it('renders generic callout/admonition boxes as Note', () => {
+    const md = convertToMarkdown(
+      payload('<div class="admonition">Heads up.</div>'),
+      settings(NO_EXTRAS),
+    );
+    expect(md).toContain('> Note: Heads up.');
+  });
+});
+
+describe('callout helpers', () => {
+  it('detects type from class', () => {
+    expect(calloutType(el('<div class="callout-important">x</div>'))).toBe('Important');
+    expect(calloutType(el('<div role="note">x</div>'))).toBe('Note');
+    expect(calloutType(el('<div class="content">x</div>'))).toBeNull();
+  });
+});
+
+describe('table helpers', () => {
+  it('flags rowspan/colspan and nested tables as complex', () => {
+    expect(isComplexTable(el('<table><tr><td rowspan="2">x</td></tr></table>'))).toBe(true);
+    expect(isComplexTable(el('<table><tr><td><table></table></td></tr></table>'))).toBe(true);
+    expect(isComplexTable(el('<table><tr><td>x</td></tr></table>'))).toBe(false);
+  });
+
+  it('renders plain-text rows', () => {
+    expect(
+      tableToPlainText(el('<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>')),
+    ).toBe('a — b\nc');
+  });
+});
+
+describe('image helpers', () => {
+  it('resolves relative srcs against the base URL', () => {
+    expect(resolveImageUrl(el('<img src="/a.png">'), BASE_URL)).toBe('https://example.com/a.png');
+  });
+
+  it('uses the first srcset candidate when src is missing', () => {
+    expect(resolveImageUrl(el('<img srcset="small.png 480w, big.png 800w">'), BASE_URL)).toBe(
+      'https://example.com/articles/small.png',
+    );
+  });
+
+  it('returns null when no source exists', () => {
+    expect(resolveImageUrl(el('<img alt="x">'), BASE_URL)).toBeNull();
+  });
+
+  it('falls back to "Image" alt text', () => {
+    expect(imageAltText(el('<img src="x.png">'))).toBe('Image');
+    expect(imageAltText(el('<img src="x.png" alt="Cat">'))).toBe('Cat');
+  });
+});
