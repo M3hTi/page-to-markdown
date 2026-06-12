@@ -4,7 +4,7 @@ import type { ExtractionSuccess, Settings } from '@/types';
 import { detectLanguage, languageFromClass } from '@/code/language-detector';
 import { buildFrontmatter } from '@/markdown/metadata';
 import { buildToc } from '@/markdown/toc';
-import { calloutType } from '@/markdown/callouts';
+import { calloutKind } from '@/markdown/callouts';
 import { isComplexTable, tableToPlainText } from '@/markdown/tables';
 import { imageAltText, resolveImageUrl } from '@/markdown/images';
 
@@ -86,18 +86,21 @@ export function createTurndown(settings: Settings, baseUrl: string): TurndownSer
     replacement: (_content, node) => fencedCodeBlock(node as Element, settings),
   });
 
+  // Callouts use GitHub alert syntax (> [!WARNING]), which GitHub, GitLab,
+  // Obsidian etc. render with icons and colored borders; other renderers
+  // degrade gracefully to a plain blockquote.
   service.addRule('callout', {
     filter: (node) =>
-      CALLOUT_CONTAINERS.has(node.nodeName) && calloutType(node as Element) !== null,
+      CALLOUT_CONTAINERS.has(node.nodeName) && calloutKind(node as Element) !== null,
     replacement: (content, node) => {
-      const type = calloutType(node as Element) ?? 'Note';
+      const kind = calloutKind(node as Element) ?? 'NOTE';
       const body = content.trim().replace(/^>\s?/gm, '');
       if (!body) return '';
-      const quoted = `${type}: ${body}`
+      const quoted = body
         .split('\n')
         .map((line) => (line.trim() ? `> ${line}` : '>'))
         .join('\n');
-      return `\n\n${quoted}\n\n`;
+      return `\n\n> [!${kind}]\n${quoted}\n\n`;
     },
   });
 

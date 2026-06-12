@@ -2,6 +2,7 @@ import { Code, Eye } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
+import { AlertBlockquote } from '@/popup/components/AlertBlockquote';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/popup/components/ui/tabs';
 import { ScrollArea } from '@/popup/components/ui/scroll-area';
 import { Textarea } from '@/popup/components/ui/textarea';
@@ -36,7 +37,11 @@ export function MarkdownTabs({ markdown }: MarkdownTabsProps) {
       <TabsContent value="preview">
         <ScrollArea className="h-64 rounded-md border px-3 py-2">
           <div className="markdown-preview">
-            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]}>
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              rehypePlugins={[rehypeHighlight]}
+              components={{ blockquote: AlertBlockquote }}
+            >
               {markdown}
             </ReactMarkdown>
           </div>

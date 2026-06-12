@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { convertToMarkdown } from '@/markdown/converter';
-import { calloutType } from '@/markdown/callouts';
+import { calloutKind } from '@/markdown/callouts';
 import { isComplexTable, tableToPlainText } from '@/markdown/tables';
 import { imageAltText, resolveImageUrl } from '@/markdown/images';
 import { DEFAULT_SETTINGS, type ExtractionSuccess, type Settings } from '@/types';
@@ -160,28 +160,43 @@ describe('convertToMarkdown', () => {
     expect(md).toContain('> quoted text');
   });
 
-  it('renders callout boxes as typed blockquotes', () => {
+  it('renders callout boxes as GitHub alerts', () => {
     const md = convertToMarkdown(
       payload('<div class="alert warning">Mind the gap.</div>'),
       settings(NO_EXTRAS),
     );
-    expect(md).toContain('> Warning: Mind the gap.');
+    expect(md).toContain('> [!WARNING]\n> Mind the gap.');
   });
 
-  it('renders generic callout/admonition boxes as Note', () => {
+  it('renders generic callout/admonition boxes as NOTE alerts', () => {
     const md = convertToMarkdown(
       payload('<div class="admonition">Heads up.</div>'),
       settings(NO_EXTRAS),
     );
-    expect(md).toContain('> Note: Heads up.');
+    expect(md).toContain('> [!NOTE]\n> Heads up.');
+  });
+
+  it('keeps multi-paragraph callouts inside one alert', () => {
+    const md = convertToMarkdown(
+      payload('<div class="warning"><p>First.</p><p>Second.</p></div>'),
+      settings(NO_EXTRAS),
+    );
+    expect(md).toContain('> [!WARNING]\n> First.\n>\n> Second.');
   });
 });
 
 describe('callout helpers', () => {
-  it('detects type from class', () => {
-    expect(calloutType(el('<div class="callout-important">x</div>'))).toBe('Important');
-    expect(calloutType(el('<div role="note">x</div>'))).toBe('Note');
-    expect(calloutType(el('<div class="content">x</div>'))).toBeNull();
+  it('maps classes and roles to alert kinds', () => {
+    expect(calloutKind(el('<div class="callout-important">x</div>'))).toBe('IMPORTANT');
+    expect(calloutKind(el('<div role="note">x</div>'))).toBe('NOTE');
+    expect(calloutKind(el('<div class="alert alert-warning">x</div>'))).toBe('WARNING');
+    expect(calloutKind(el('<div class="danger">x</div>'))).toBe('CAUTION');
+    expect(calloutKind(el('<div class="hint">x</div>'))).toBe('TIP');
+    expect(calloutKind(el('<div class="content">x</div>'))).toBeNull();
+  });
+
+  it('tokenizes BEM-style class names', () => {
+    expect(calloutKind(el('<div class="important important_warn">x</div>'))).toBe('WARNING');
   });
 });
 
