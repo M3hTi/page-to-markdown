@@ -29,7 +29,10 @@ function extractPage(): ExtractionResult {
     }
   }
 
-  const article = new Readability(clone).parse();
+  // keepClasses: Readability strips class attributes by default, which would
+  // erase the callout (class="warning") and code-language (class="language-js")
+  // hints the popup-side converter relies on.
+  const article = new Readability(clone, { keepClasses: true }).parse();
   const text = article?.textContent?.trim() ?? '';
   if (!article || !article.content || text.length === 0) {
     return { ok: false, reason: 'no-content' };
