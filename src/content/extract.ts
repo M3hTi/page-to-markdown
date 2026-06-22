@@ -1,5 +1,6 @@
 import { Readability } from '@mozilla/readability';
 import type { ExtractionResult } from '@/types';
+import { calloutKind } from '@/markdown/callouts';
 
 // Selectors removed from the clone before Readability runs — common chrome
 // (cookie banners, newsletter forms, navs) that Readability sometimes keeps.
@@ -20,6 +21,26 @@ const NOISE_SELECTORS = [
 function extractPage(): ExtractionResult {
   // Readability mutates the DOM it parses, so always work on a deep clone.
   const clone = document.cloneNode(true) as Document;
+
+  // Readability unconditionally deletes every <aside> from the article (its
+  // _prepArticle step calls _clean(content, "aside")), so a callout authored as
+  // <aside class="warning"> would be lost before the converter ever sees it.
+  // Rewrite callout-bearing asides to <section> (preserving the class/role hints
+  // the converter reads) BEFORE Readability runs; the remaining non-callout
+  // asides still fall through to NOISE_SELECTORS removal. <section> rather than
+  // <div> because Readability collapses a <div> that wraps a single <p> into the
+  // bare <p>, which would discard the class hint; that collapse is DIV-only, so
+  // the hint survives on a <section>.
+  for (const aside of Array.from(clone.querySelectorAll('aside'))) {
+    if (calloutKind(aside) === null) continue;
+    const section = clone.createElement('section');
+    const cls = aside.getAttribute('class');
+    if (cls) section.setAttribute('class', cls);
+    const role = aside.getAttribute('role');
+    if (role) section.setAttribute('role', role);
+    section.innerHTML = aside.innerHTML;
+    aside.replaceWith(section);
+  }
 
   for (const selector of NOISE_SELECTORS) {
     try {
