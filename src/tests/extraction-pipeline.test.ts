@@ -110,4 +110,48 @@ describe('real extraction pipeline (with pre-clean)', () => {
     });
     expect(md).not.toContain('> [!NOTE]');
   });
+
+  // Regression for #3: NOISE_SELECTORS matched [class*="..."] substrings, which
+  // deleted innocent content whose class merely contains a stem (cooking blog's
+  // "cookie-recipe", an article's "advertising-history"). The control proves
+  // Readability would otherwise keep them. Exact-token matching must spare the
+  // innocent collisions while still stripping genuine consent/ad noise.
+  it('keeps innocent noise-substring classes while still stripping genuine noise', async () => {
+    const body = `<article>
+      <h1>Baking</h1>
+      ${filler}
+      <div class="cookie-recipe"><p>SURVIVE-1 Cream the butter and sugar until light and fluffy, then fold in the flour.</p></div>
+      <section class="advertising-history"><p>SURVIVE-2 Television advertising changed dramatically during the 1960s as colour spread.</p></section>
+      <div class="newsletter-archive"><p>SURVIVE-3 Our newsletter archive spans two decades of essays on typography.</p></div>
+      <div class="chocolate-chip-cookie"><p>SURVIVE-4 Store the chocolate chip cookies in an airtight jar for freshness.</p></div>
+      <div class="cookie-consent"><p>STRIP-1 We use cookies to improve your experience. Accept all?</p></div>
+      <div class="cookie-banner"><p>STRIP-2 This site uses cookies for analytics tracking.</p></div>
+      <div class="cookie-settings"><p>STRIP-3 Manage your cookie settings and vendors here.</p></div>
+      <div class="cookie-preferences"><p>STRIP-4 Update your cookie preferences at any time.</p></div>
+      <div class="adsbygoogle"><p>STRIP-5 Sponsored advertisement block content.</p></div>
+      <div class="cookie-consent-banner"><p>STRIP-6 Longer single-token consent banner compound.</p></div>
+      ${filler}
+    </article>`;
+
+    const result = await extractViaRealPipeline(body);
+    expect(result.ok).toBe(true);
+
+    const md = convertToMarkdown(result as ExtractionSuccess, {
+      ...DEFAULT_SETTINGS,
+      includeMetadata: false,
+      includeToc: false,
+    });
+    // Innocent collisions survive:
+    expect(md).toContain('SURVIVE-1'); // cookie-recipe
+    expect(md).toContain('SURVIVE-2'); // advertising-history
+    expect(md).toContain('SURVIVE-3'); // newsletter-archive
+    expect(md).toContain('SURVIVE-4'); // chocolate-chip-cookie
+    // Genuine noise is still stripped:
+    expect(md).not.toContain('STRIP-1'); // cookie-consent
+    expect(md).not.toContain('STRIP-2'); // cookie-banner
+    expect(md).not.toContain('STRIP-3'); // cookie-settings
+    expect(md).not.toContain('STRIP-4'); // cookie-preferences
+    expect(md).not.toContain('STRIP-5'); // adsbygoogle
+    expect(md).not.toContain('STRIP-6'); // cookie-consent-banner (longer compound)
+  });
 });
