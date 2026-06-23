@@ -86,4 +86,28 @@ describe('real extraction pipeline (with pre-clean)', () => {
     expect(md).toContain('> [!WARNING]');
     expect(md).toContain('Reserved words must not be used as variable names.');
   });
+
+  // Regression for #2 (coupled to #1): the aside->section rewrite gates on
+  // calloutKind(), so an over-eager match would now KEEP an ordinary aside and
+  // render it as a false callout. An incidental-keyword class that survives
+  // Readability ("alert-dismissible" — unlike "related-info", which Readability
+  // strips via its own unlikelyCandidates) must not become a [!NOTE].
+  it('does not promote an incidental-keyword aside to a callout', async () => {
+    const body = `<article>
+      <h1>Variables</h1>
+      ${filler}
+      <aside class="alert-dismissible"><p>This dismissible banner text is long enough to read like content.</p></aside>
+      ${filler}
+    </article>`;
+
+    const result = await extractViaRealPipeline(body);
+    expect(result.ok).toBe(true);
+
+    const md = convertToMarkdown(result as ExtractionSuccess, {
+      ...DEFAULT_SETTINGS,
+      includeMetadata: false,
+      includeToc: false,
+    });
+    expect(md).not.toContain('> [!NOTE]');
+  });
 });
