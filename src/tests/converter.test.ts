@@ -198,6 +198,33 @@ describe('callout helpers', () => {
   it('tokenizes BEM-style class names', () => {
     expect(calloutKind(el('<div class="important important_warn">x</div>'))).toBe('WARNING');
   });
+
+  it('does not fire on incidental keyword substrings in compound class names', () => {
+    // Regression for #2: ordinary elements whose class merely contains a generic
+    // keyword as a sub-token (info, alert, error) must NOT become callouts.
+    expect(calloutKind(el('<div class="related-info">x</div>'))).toBeNull();
+    expect(calloutKind(el('<p class="alert-dismissible">x</p>'))).toBeNull();
+    expect(calloutKind(el('<div class="error-message">x</div>'))).toBeNull();
+    expect(calloutKind(el('<div class="form-error">x</div>'))).toBeNull();
+    expect(calloutKind(el('<div class="user-info-panel">x</div>'))).toBeNull();
+  });
+
+  it('still detects genuine callout classes, including standalone generic words', () => {
+    // Standalone generic words ARE callouts (e.g. a doc-framework `.info` box)...
+    expect(calloutKind(el('<div class="info">x</div>'))).toBe('NOTE');
+    expect(calloutKind(el('<div class="alert">x</div>'))).toBe('NOTE');
+    // 'error' has no GitHub alert kind; it maps to CAUTION by design.
+    expect(calloutKind(el('<div class="error">x</div>'))).toBe('CAUTION');
+    // ...and the framework/BEM compounds that pair a container with a kind.
+    expect(calloutKind(el('<div class="callout-important">x</div>'))).toBe('IMPORTANT');
+  });
+
+  it('resolves Bootstrap multi-class alerts via the standalone "alert" token', () => {
+    // Real-world Bootstrap markup: the standalone `alert` matches in the
+    // space-split, and the specific kind wins by priority order.
+    expect(calloutKind(el('<div class="alert alert-warning">x</div>'))).toBe('WARNING');
+    expect(calloutKind(el('<div class="alert alert-info">x</div>'))).toBe('NOTE');
+  });
 });
 
 describe('table helpers', () => {
