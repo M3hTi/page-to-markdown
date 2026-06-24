@@ -5,7 +5,7 @@ import { defineManifest } from '@crxjs/vite-plugin';
 export default defineManifest({
   manifest_version: 3,
   name: 'Page to Markdown',
-  version: '1.0.0',
+  version: '1.0.1',
   description:
     'Convert the active webpage into clean, readable Markdown — entirely locally, with no network calls.',
   icons: {
