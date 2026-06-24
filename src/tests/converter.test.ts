@@ -261,3 +261,43 @@ describe('image helpers', () => {
     expect(imageAltText(el('<img src="x.png" alt="Cat">'))).toBe('Cat');
   });
 });
+
+describe('convertToMarkdown — prependTitleHeading option (#11)', () => {
+  it('suppresses the page-title h1 when prependTitleHeading is false', () => {
+    const md = convertToMarkdown(
+      payload('<p>Just a paragraph with no heading.</p>'),
+      settings(NO_EXTRAS),
+      new Date(),
+      { prependTitleHeading: false },
+    );
+    expect(md).not.toContain('# Test Article');
+    expect(md.trimStart().startsWith('# ')).toBe(false);
+  });
+
+  it('prepends the page-title h1 by default (no-op for existing behavior)', () => {
+    const md = convertToMarkdown(payload('<p>x</p>'), settings(NO_EXTRAS));
+    expect(md).toContain('# Test Article');
+  });
+
+  it('prepends the page-title h1 when prependTitleHeading is explicitly true', () => {
+    const md = convertToMarkdown(
+      payload('<p>x</p>'),
+      settings(NO_EXTRAS),
+      new Date(),
+      { prependTitleHeading: true },
+    );
+    expect(md).toContain('# Test Article');
+  });
+
+  it('keeps title/url in frontmatter even when the title h1 is suppressed', () => {
+    const md = convertToMarkdown(
+      payload('<p>x</p>'),
+      settings({ includeToc: false }), // includeMetadata stays on (default true)
+      new Date('2026-06-12T00:00:00Z'),
+      { prependTitleHeading: false },
+    );
+    expect(md).toContain('title: "Test Article"'); // frontmatter source preserved
+    expect(md).toContain('source: "https://example.com/articles/post"');
+    expect(md).not.toContain('# Test Article'); // ...but no title heading
+  });
+});

@@ -142,13 +142,19 @@ export function convertToMarkdown(
   payload: ExtractionSuccess,
   settings: Settings,
   now: Date = new Date(),
+  // prependTitleHeading: true for whole-page capture (default, unchanged
+  // behavior); selection capture passes false so a clipped fragment isn't
+  // given the page's title as an h1.
+  options: { prependTitleHeading?: boolean } = {},
 ): string {
+  const { prependTitleHeading = true } = options;
   const service = createTurndown(settings, payload.url);
   let body = service.turndown(payload.html).trim();
 
   // Readability strips the page <h1>; restore the title so the heading
-  // hierarchy starts at h1 (skip if the content already leads with one).
-  if (payload.title && !/^#\s/.test(body)) {
+  // hierarchy starts at h1 (skip if the content already leads with one, or if
+  // the caller opted out via prependTitleHeading: false).
+  if (prependTitleHeading && payload.title && !/^#\s/.test(body)) {
     body = `# ${payload.title}\n\n${body}`;
   }
 
