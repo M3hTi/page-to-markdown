@@ -1,5 +1,5 @@
 import { Readability } from '@mozilla/readability';
-import type { ExtractionResult } from '@/types';
+import type { CaptureMode, ExtractionResult } from '@/types';
 import { calloutKind } from '@/markdown/callouts';
 
 // Targeted safety net for boilerplate Readability does NOT reliably strip on
@@ -76,7 +76,32 @@ const NOISE_SELECTORS = [
   ...NOISE_CLASS_TOKENS.flatMap((token) => [`[class~="${token}"]`, `[id~="${token}"]`]),
 ];
 
-function extractPage(): ExtractionResult {
+// Selection capture: serialize the user's current selection straight to the
+// ExtractionSuccess shape. No Readability, NOISE_SELECTORS, or thin-content
+// retry — those are extraction-layer heuristics the PRD deliberately bypasses
+// for a hand-made selection (the user's pick is authoritative). Emptiness is
+// judged downstream from the produced Markdown, not text length, so an
+// image-only selection (zero text) is still returned.
+function extractSelection(): ExtractionResult {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) {
+    return { ok: false, reason: 'no-content' };
+  }
+  const container = document.createElement('div');
+  container.appendChild(selection.getRangeAt(0).cloneContents());
+  return {
+    ok: true,
+    title: document.title || 'Untitled page',
+    byline: null,
+    url: location.href,
+    html: container.innerHTML,
+    textLength: selection.toString().trim().length,
+  };
+}
+
+function extractPage(mode: CaptureMode = 'whole-page'): ExtractionResult {
+  if (mode === 'selection') return extractSelection();
+
   // Readability mutates the DOM it parses, so always work on a deep clone.
   const clone = document.cloneNode(true) as Document;
 
@@ -132,7 +157,7 @@ function extractPage(): ExtractionResult {
 // Both injections share the same isolated world, so window works as a bridge.
 declare global {
   interface Window {
-    __pageToMarkdownExtract?: () => ExtractionResult;
+    __pageToMarkdownExtract?: (mode?: CaptureMode) => ExtractionResult;
   }
 }
 window.__pageToMarkdownExtract = extractPage;
