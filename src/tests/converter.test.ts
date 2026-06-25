@@ -98,6 +98,16 @@ describe('convertToMarkdown', () => {
     expect(md).toContain('before  after');
   });
 
+  it('preserves an explicit empty alt as ![](src) (decorative image)', () => {
+    const md = convertToMarkdown(payload('<p><img src="/logo.png" alt=""></p>'), settings(NO_EXTRAS));
+    expect(md).toContain('![](https://example.com/logo.png)');
+  });
+
+  it('uses the "Image" fallback only when the alt attribute is missing', () => {
+    const md = convertToMarkdown(payload('<p><img src="/logo.png"></p>'), settings(NO_EXTRAS));
+    expect(md).toContain('![Image](https://example.com/logo.png)');
+  });
+
   it('emits a language-tagged fence from an explicit class hint', () => {
     const md = convertToMarkdown(
       payload('<pre><code class="language-js">const x = 1;</code></pre>'),
@@ -256,9 +266,10 @@ describe('image helpers', () => {
     expect(resolveImageUrl(el('<img alt="x">'), BASE_URL)).toBeNull();
   });
 
-  it('falls back to "Image" alt text', () => {
-    expect(imageAltText(el('<img src="x.png">'))).toBe('Image');
+  it('falls back to "Image" only for a missing alt; preserves an explicit empty alt', () => {
+    expect(imageAltText(el('<img src="x.png">'))).toBe('Image'); // no alt attribute
     expect(imageAltText(el('<img src="x.png" alt="Cat">'))).toBe('Cat');
+    expect(imageAltText(el('<img src="x.png" alt="">'))).toBe(''); // decorative → ![](src)
   });
 });
 

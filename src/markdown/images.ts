@@ -21,5 +21,9 @@ export function resolveImageUrl(img: Element, baseUrl: string): string | null {
 }
 
 export function imageAltText(img: Element): string {
-  return img.getAttribute('alt')?.trim() || 'Image';
+  // An explicit empty alt (alt="") is a deliberate "decorative image" signal —
+  // preserve it as ![](src) rather than inventing placeholder text. Only a
+  // missing alt attribute falls back to "Image".
+  const alt = img.getAttribute('alt');
+  return alt === null ? 'Image' : alt.trim();
 }
