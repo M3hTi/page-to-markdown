@@ -17,6 +17,10 @@ export interface ExtractionFailure {
 
 export type ExtractionResult = ExtractionSuccess | ExtractionFailure;
 
+/** Capture mode for the injected extractor: the whole readable page, or just
+ * the user's current selection. */
+export type CaptureMode = 'whole-page' | 'selection';
+
 export interface Settings {
   includeMetadata: boolean;
   includeToc: boolean;
