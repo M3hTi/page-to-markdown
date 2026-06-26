@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   hasUsableBody,
   selectionAffordance,
   resolveSelectionCapture,
+  runSelectionCapture,
 } from '@/popup/selection-logic';
 import type { ExtractionSuccess } from '@/types';
 
@@ -63,5 +64,40 @@ describe('resolveSelectionCapture — capture race handling (#12)', () => {
     const res = resolveSelectionCapture({ ok: false, reason: 'no-content' });
     expect(res).toEqual({ action: 'no-selection' });
     expect(res.action).not.toBe('convert');
+  });
+});
+
+// 4. The orchestrator the popup dispatches to: capture → resolve → convert → gate.
+describe('runSelectionCapture — capture-to-outcome orchestration (#12)', () => {
+  const payload: ExtractionSuccess = {
+    ok: true,
+    title: 'Clip',
+    byline: null,
+    url: 'https://x.test/',
+    html: '<p>hi</p>',
+    textLength: 2,
+  };
+
+  it('captured selection converting to a usable body → ready', () => {
+    const convert = vi.fn(() => '# Clip\n\nReal body text.');
+    expect(runSelectionCapture(payload, convert)).toEqual({
+      kind: 'ready',
+      markdown: '# Clip\n\nReal body text.',
+      payload,
+    });
+    expect(convert).toHaveBeenCalledWith(payload);
+  });
+
+  it('captured selection converting to an empty body → empty (the gate is consulted)', () => {
+    const convert = vi.fn(() => '   \n');
+    expect(runSelectionCapture(payload, convert)).toEqual({ kind: 'empty' });
+  });
+
+  it('no selection at capture → no-selection, and convert is NOT called (no whole-page fallback)', () => {
+    const convert = vi.fn(() => 'should never run');
+    expect(runSelectionCapture({ ok: false, reason: 'no-content' }, convert)).toEqual({
+      kind: 'no-selection',
+    });
+    expect(convert).not.toHaveBeenCalled();
   });
 });

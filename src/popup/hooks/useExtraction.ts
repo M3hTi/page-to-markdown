@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { ExtractionResult, ExtractionSuccess } from '@/types';
+import type { CaptureMode, ExtractionResult, ExtractionSuccess } from '@/types';
 import { isRestrictedUrl } from '@/utils/restricted';
 
 /** Extracted text below this length triggers one delayed retry (dynamic pages). */
@@ -11,7 +11,10 @@ export type ExtractionOutcome =
   | { status: 'no-content' }
   | { status: 'injection-failed' };
 
-async function runInjection(tabId: number): Promise<ExtractionResult | null> {
+async function runInjection(
+  tabId: number,
+  mode: CaptureMode = 'whole-page',
+): Promise<ExtractionResult | null> {
   // Pass 1: inject the bundled extractor (Readability + pre-clean) which
   // exposes window.__pageToMarkdownExtract in the isolated world.
   await chrome.scripting.executeScript({
@@ -21,9 +24,37 @@ async function runInjection(tabId: number): Promise<ExtractionResult | null> {
   // Pass 2: call it via func injection, which serializes the return value.
   const [result] = await chrome.scripting.executeScript({
     target: { tabId },
-    func: () => window.__pageToMarkdownExtract?.() ?? null,
+    func: (m: CaptureMode) => window.__pageToMarkdownExtract?.(m) ?? null,
+    args: [mode],
   });
   return (result?.result as ExtractionResult | null) ?? null;
+}
+
+/**
+ * Lightweight probe of whether the active tab currently has a non-empty text
+ * selection — drives the popup's affordance on open. Failures (restricted page
+ * etc.) read as "no selection".
+ */
+export async function probeSelectionPresent(tabId: number): Promise<boolean> {
+  try {
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => (window.getSelection()?.toString().trim().length ?? 0) > 0,
+    });
+    return res?.result === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Authoritative selection capture: re-reads and serializes the selection at
+ * click time (#10's selection mode). Returns no-content when the selection is
+ * gone by capture time; throws only on injection failure.
+ */
+export async function captureSelectionFromTab(tabId: number): Promise<ExtractionResult> {
+  const result = await runInjection(tabId, 'selection');
+  return result?.ok ? result : { ok: false, reason: 'no-content' };
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -83,5 +114,15 @@ export function useExtraction(tabId: number | undefined) {
     }
   }, [tabId]);
 
-  return { extract, loading };
+  const captureSelection = useCallback(async (): Promise<ExtractionResult> => {
+    if (tabId === undefined) throw new Error('No active tab');
+    setLoading(true);
+    try {
+      return await captureSelectionFromTab(tabId);
+    } finally {
+      setLoading(false);
+    }
+  }, [tabId]);
+
+  return { extract, captureSelection, loading };
 }
