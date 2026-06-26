@@ -1,31 +1,47 @@
-import { useCallback, useState } from 'react';
-import { FileText, Loader2, TriangleAlert } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { FileText, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/popup/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/popup/components/ui/card';
+import { CaptureActions } from '@/popup/components/CaptureActions';
 import { MarkdownTabs } from '@/popup/components/MarkdownTabs';
 import { SettingsPanel } from '@/popup/components/SettingsPanel';
 import { Toolbar } from '@/popup/components/Toolbar';
-import { useActiveTab, useExtraction } from '@/popup/hooks/useExtraction';
+import { useActiveTab, useExtraction, probeSelectionPresent } from '@/popup/hooks/useExtraction';
 import { useSettings } from '@/popup/hooks/useSettings';
+import { selectionAffordance, runSelectionCapture } from '@/popup/selection-logic';
 import { convertToMarkdown } from '@/markdown/converter';
 import { markdownFilename } from '@/utils/filename';
 import { copyText } from '@/utils/clipboard';
 import { downloadMarkdown } from '@/utils/download';
-import type { ExtractionSuccess } from '@/types';
+import type { CaptureMode, ExtractionResult, ExtractionSuccess } from '@/types';
 
 type ViewState =
   | { kind: 'idle' }
   | { kind: 'ready'; markdown: string; title: string; thin: boolean }
-  | { kind: 'no-content' };
+  | { kind: 'no-content' }
+  | { kind: 'no-selection' }
+  | { kind: 'selection-empty' };
 
 export function Popup() {
   const { tab, restricted } = useActiveTab();
-  const { extract, loading } = useExtraction(tab?.id);
+  const { extract, captureSelection, loading } = useExtraction(tab?.id);
   const { settings, updateSetting, loaded } = useSettings();
   const [view, setView] = useState<ViewState>({ kind: 'idle' });
   const [payload, setPayload] = useState<ExtractionSuccess | null>(null);
+  const [captureMode, setCaptureMode] = useState<CaptureMode>('whole-page');
+  const [selectionPresent, setSelectionPresent] = useState(false);
 
+  // Probe the page's selection on open to decide which affordance to offer.
+  useEffect(() => {
+    if (tab?.id === undefined || restricted) return;
+    probeSelectionPresent(tab.id)
+      .then(setSelectionPresent)
+      .catch(() => setSelectionPresent(false));
+  }, [tab?.id, restricted]);
+
+  const affordance = selectionAffordance(selectionPresent);
+
+  // Whole-page capture — unchanged from before.
   const generate = useCallback(async () => {
     const outcome = await extract();
 
@@ -41,6 +57,7 @@ export function Popup() {
     try {
       const markdown = convertToMarkdown(outcome.payload, settings);
       setPayload(outcome.payload);
+      setCaptureMode('whole-page');
       setView({ kind: 'ready', markdown, title: outcome.payload.title, thin: outcome.thin });
     } catch (err) {
       console.error('Markdown generation failed', err);
@@ -48,13 +65,48 @@ export function Popup() {
     }
   }, [extract, settings]);
 
+  // Selection capture — authoritative re-read, then the pure orchestrator decides.
+  const convertSelection = useCallback(async () => {
+    let result: ExtractionResult;
+    try {
+      result = await captureSelection();
+    } catch (err) {
+      console.error('Selection capture failed', err);
+      toast.error('Could not access page');
+      return;
+    }
+
+    try {
+      const outcome = runSelectionCapture(result, (p) =>
+        convertToMarkdown(p, settings, undefined, { prependTitleHeading: false }),
+      );
+      if (outcome.kind === 'no-selection') {
+        setView({ kind: 'no-selection' });
+        return;
+      }
+      if (outcome.kind === 'empty') {
+        setView({ kind: 'selection-empty' });
+        return;
+      }
+      setPayload(outcome.payload);
+      setCaptureMode('selection');
+      setView({ kind: 'ready', markdown: outcome.markdown, title: outcome.payload.title, thin: false });
+    } catch (err) {
+      console.error('Markdown generation failed', err);
+      toast.error('Markdown generation failed');
+    }
+  }, [captureSelection, settings]);
+
   const handleSettingChange = useCallback(
     <K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) => {
       updateSetting(key, value);
-      // Re-render existing output with the new settings without re-injecting.
+      // Re-render existing output with the new settings without re-injecting,
+      // honoring the capture mode the current output came from.
       if (payload && view.kind === 'ready') {
         try {
-          const markdown = convertToMarkdown(payload, { ...settings, [key]: value });
+          const markdown = convertToMarkdown(payload, { ...settings, [key]: value }, undefined, {
+            prependTitleHeading: captureMode !== 'selection',
+          });
           setView({ ...view, markdown });
         } catch (err) {
           console.error('Markdown generation failed', err);
@@ -62,7 +114,7 @@ export function Popup() {
         }
       }
     },
-    [payload, settings, updateSetting, view],
+    [captureMode, payload, settings, updateSetting, view],
   );
 
   const handleCopy = useCallback(async () => {
@@ -87,6 +139,12 @@ export function Popup() {
     }
   }, [view]);
 
+  const messages: Partial<Record<ViewState['kind'], string>> = {
+    'no-content': 'No readable content found on this page. Try an article or documentation page instead.',
+    'no-selection': 'No text selected — highlight something on the page, then reopen and try again.',
+    'selection-empty': "Your selection didn't produce any usable content. Try selecting a different part of the page.",
+  };
+
   return (
     <main className="flex max-h-[600px] min-h-[560px] flex-col gap-3 overflow-y-auto p-3">
       <header className="flex items-center gap-2">
@@ -104,17 +162,26 @@ export function Popup() {
       ) : (
         <>
           {view.kind !== 'ready' && (
-            <Button onClick={generate} disabled={loading || !tab}>
-              {loading ? <Loader2 className="animate-spin" aria-hidden /> : <FileText aria-hidden />}
-              {loading ? 'Extracting…' : 'Generate Markdown'}
-            </Button>
+            <>
+              <CaptureActions
+                affordance={affordance}
+                loading={loading}
+                disabled={loading || !tab}
+                onConvertSelection={convertSelection}
+                onWholePage={generate}
+              />
+              {affordance === 'whole-page-only' && (
+                <p className="text-xs text-muted-foreground">
+                  Tip: highlight text on the page to convert just your selection.
+                </p>
+              )}
+            </>
           )}
 
-          {view.kind === 'no-content' && (
+          {messages[view.kind] && (
             <Card>
               <CardContent className="p-4 text-sm text-muted-foreground">
-                No readable content found on this page. Try an article or documentation page
-                instead.
+                {messages[view.kind]}
               </CardContent>
             </Card>
           )}
@@ -124,7 +191,7 @@ export function Popup() {
               <Toolbar
                 onCopy={handleCopy}
                 onDownload={handleDownload}
-                onRegenerate={generate}
+                onRegenerate={captureMode === 'selection' ? convertSelection : generate}
                 busy={loading}
               />
               {view.thin && (

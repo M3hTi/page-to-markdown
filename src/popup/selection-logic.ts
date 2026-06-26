@@ -46,3 +46,28 @@ export type CaptureResolution =
 export function resolveSelectionCapture(result: ExtractionResult): CaptureResolution {
   return result.ok ? { action: 'convert', payload: result } : { action: 'no-selection' };
 }
+
+/** Outcome of a full selection-capture attempt, for the popup to render. */
+export type SelectionOutcome =
+  | { kind: 'ready'; markdown: string; payload: ExtractionSuccess }
+  | { kind: 'empty' } // a selection was captured but produced no usable Markdown
+  | { kind: 'no-selection' }; // nothing was selected at capture time
+
+/**
+ * Orchestrates one authoritative selection capture end to end: resolve the
+ * capture, convert the payload (the caller injects the conversion so this stays
+ * pure), then apply the empty-output gate. The popup only dispatches to this and
+ * renders the result. `convert` is never called for an absent selection, so
+ * there is no silent whole-page fallback.
+ */
+export function runSelectionCapture(
+  captureResult: ExtractionResult,
+  convert: (payload: ExtractionSuccess) => string,
+): SelectionOutcome {
+  const resolution = resolveSelectionCapture(captureResult);
+  if (resolution.action === 'no-selection') return { kind: 'no-selection' };
+  const markdown = convert(resolution.payload);
+  return hasUsableBody(markdown)
+    ? { kind: 'ready', markdown, payload: resolution.payload }
+    : { kind: 'empty' };
+}
