@@ -1,0 +1,35 @@
+// @vitest-environment node
+// (importing manifest.config.ts pulls @crxjs/vite-plugin → esbuild, whose
+// TextEncoder invariant check breaks under jsdom; these are data assertions
+// with no DOM involved)
+import { describe, expect, it } from 'vitest';
+import manifest from '../../manifest.config';
+
+// The manifest is data, and permission surface is contract: these tests pin it
+// so a permission or entry-point change can never slip into a PR unasserted
+// (v2 ground rule 2 — permission minimalism).
+
+type ManifestShape = {
+  permissions?: string[];
+  background?: { service_worker?: string; type?: string };
+};
+
+const m = manifest as unknown as ManifestShape;
+
+describe('manifest surface (#19)', () => {
+  it('declares exactly the v1 permissions plus contextMenus', () => {
+    expect(m.permissions?.slice().sort()).toEqual(
+      ['activeTab', 'contextMenus', 'downloads', 'scripting', 'storage'].sort(),
+    );
+  });
+
+  it('declares the minimal background service worker for context-menu registration', () => {
+    expect(m.background?.service_worker).toBe('src/background/index.ts');
+    expect(m.background?.type).toBe('module');
+  });
+
+  it('REGRESSION GUARD: never declares content_scripts or host_permissions', () => {
+    expect(manifest).not.toHaveProperty('content_scripts');
+    expect(manifest).not.toHaveProperty('host_permissions');
+  });
+});
