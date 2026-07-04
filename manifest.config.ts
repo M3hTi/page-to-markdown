@@ -31,5 +31,17 @@ export default defineManifest({
     service_worker: 'src/background/index.ts',
     type: 'module',
   },
+  // _execute_action (#20) opens the popup with one keystroke; Chrome dispatches
+  // it natively, so no code and no permission are involved. Users rebind it at
+  // chrome://extensions/shortcuts.
+  commands: {
+    _execute_action: {
+      suggested_key: {
+        default: 'Ctrl+Shift+M',
+        mac: 'Command+Shift+M',
+      },
+      description: 'Open the Page to Markdown popup',
+    },
+  },
   permissions: ['activeTab', 'scripting', 'downloads', 'storage', 'contextMenus'],
 });

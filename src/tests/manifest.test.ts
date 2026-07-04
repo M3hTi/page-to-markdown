@@ -12,6 +12,10 @@ import manifest from '../../manifest.config';
 type ManifestShape = {
   permissions?: string[];
   background?: { service_worker?: string; type?: string };
+  commands?: Record<
+    string,
+    { suggested_key?: { default?: string; mac?: string }; description?: string }
+  >;
 };
 
 const m = manifest as unknown as ManifestShape;
@@ -26,6 +30,12 @@ describe('manifest surface (#19)', () => {
   it('declares the minimal background service worker for context-menu registration', () => {
     expect(m.background?.service_worker).toBe('src/background/index.ts');
     expect(m.background?.type).toBe('module');
+  });
+
+  it('declares the one keyboard command: _execute_action on Ctrl/Cmd+Shift+M (#20)', () => {
+    expect(Object.keys(m.commands ?? {})).toEqual(['_execute_action']);
+    expect(m.commands?._execute_action?.suggested_key?.default).toBe('Ctrl+Shift+M');
+    expect(m.commands?._execute_action?.suggested_key?.mac).toBe('Command+Shift+M');
   });
 
   it('REGRESSION GUARD: never declares content_scripts or host_permissions', () => {
