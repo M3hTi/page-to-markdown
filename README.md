@@ -5,6 +5,7 @@ A Chrome extension (Manifest V3) that converts the active webpage into clean, re
 ## Features
 
 - **One-click conversion** — extracts the primary readable content with Mozilla Readability and converts it to GFM Markdown with Turndown.
+- **Context-menu capture** — right-click a text selection → **Convert selection to Markdown** opens the popup pre-populated with just that selection (Chrome 127+; on older Chrome the icon shows an `MD` badge — click it to finish, the pending capture stays valid for 60 s).
 - **Noise stripping** — navs, sidebars, footers, cookie banners, newsletter forms, and ad containers are removed before parsing.
 - **Code blocks with language detection** — explicit class hints (`language-js`, `lang-python`, `hljs-typescript`) are used first; otherwise highlight.js auto-detects across a restricted 19-language subset, falling back to an untagged fence on low confidence.
 - **Markdown / Preview tabs** — raw Markdown in a read-only textarea, plus a rendered preview (react-markdown + remark-gfm + rehype-highlight).
@@ -62,9 +63,10 @@ Placeholder icons can be regenerated with `node scripts/generate-icons.mjs`.
 | `activeTab` | Grants temporary access to the tab you invoke the extension on — no host permissions needed. |
 | `scripting` | Injects the extraction script on demand with `chrome.scripting.executeScript`. |
 | `downloads` | Saves the generated `.md` file via `chrome.downloads.download`. |
-| `storage` | Persists the five settings toggles with `chrome.storage.sync`. This is the only addition beyond the minimal set, and it stores nothing but boolean preferences. |
+| `storage` | Persists the five settings toggles with `chrome.storage.sync`. It stores nothing but boolean preferences (plus a short-lived in-session pending-capture flag in `chrome.storage.session`). |
+| `contextMenus` | Registers the single "Convert selection to Markdown" right-click item. Grants no page access. |
 
-There are **no host permissions** and no background service worker — nothing required one.
+There are **no host permissions**. A background service worker exists solely because context-menu registration requires one — it registers the menu item and relays clicks to the popup; it holds no state and does nothing else.
 
 ## Architecture
 
@@ -91,6 +93,7 @@ Key MV3 decisions:
 - **Readability runs in the page context** against a `document.cloneNode(true)` copy, because Readability mutates the DOM it parses and needs a live DOM (it is never run in the popup or a worker).
 - **The injected script returns only serializable data** (title, byline, URL, article HTML, text length). All Turndown conversion, TOC building, metadata, and language detection happen in the popup, where the npm bundle lives.
 - **Two-step injection:** the bundled file exposes a function on `window` (isolated world), and a second `executeScript({ func })` call invokes it — `func` injection serializes return values cleanly, which file injection does not guarantee.
+- **Context-menu handshake:** the worker flags a pending selection capture in `chrome.storage.session` and calls `chrome.action.openPopup()` (falling back to an `MD` badge on the icon where that API is unavailable). The popup consumes the flag on open — if fresh (< 60 s) it runs the exact same selection pipeline as the "Convert selection" button. Conversion never happens in the worker.
 - **Thin-content retry:** if extraction yields < 200 characters, it retries once after 1 s (dynamic pages), then shows the thin result with a warning.
 
 ## Error Handling

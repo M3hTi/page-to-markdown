@@ -2,6 +2,10 @@ import { defineManifest } from '@crxjs/vite-plugin';
 
 // "storage" is included (beyond the minimal activeTab/scripting/downloads set)
 // solely to persist the five settings toggles via chrome.storage.sync.
+// "contextMenus" (#19) registers the single "Convert selection to Markdown"
+// right-click item; it grants no page access. The background service worker
+// exists ONLY because context-menu registration requires one — it holds no
+// state and does nothing else.
 export default defineManifest({
   manifest_version: 3,
   name: 'Page to Markdown',
@@ -23,5 +27,9 @@ export default defineManifest({
       128: 'icons/icon128.png',
     },
   },
-  permissions: ['activeTab', 'scripting', 'downloads', 'storage'],
+  background: {
+    service_worker: 'src/background/index.ts',
+    type: 'module',
+  },
+  permissions: ['activeTab', 'scripting', 'downloads', 'storage', 'contextMenus'],
 });
