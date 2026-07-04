@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FileText, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card, CardContent, CardHeader, CardTitle } from '@/popup/components/ui/card';
@@ -8,8 +8,10 @@ import { SettingsPanel } from '@/popup/components/SettingsPanel';
 import { Toolbar } from '@/popup/components/Toolbar';
 import { useActiveTab, useExtraction, probeSelectionPresent } from '@/popup/hooks/useExtraction';
 import { useSettings } from '@/popup/hooks/useSettings';
-import { selectionAffordance, runSelectionCapture } from '@/popup/selection-logic';
-import { convertToMarkdown } from '@/markdown/converter';
+import { selectionAffordance } from '@/popup/selection-logic';
+import { resolveOpenAction } from '@/popup/open-action';
+import { consumePendingSelectionCapture } from '@/utils/pending-capture';
+import { convertCapturedSelection, convertToMarkdown } from '@/markdown/converter';
 import { markdownFilename } from '@/utils/filename';
 import { copyText } from '@/utils/clipboard';
 import { downloadMarkdown } from '@/utils/download';
@@ -77,9 +79,8 @@ export function Popup() {
     }
 
     try {
-      const outcome = runSelectionCapture(result, (p) =>
-        convertToMarkdown(p, settings, undefined, { prependTitleHeading: false }),
-      );
+      // The single selection pipeline (#19) — shared with the context-menu path.
+      const outcome = convertCapturedSelection(result, settings);
       if (outcome.kind === 'no-selection') {
         setView({ kind: 'no-selection' });
         return;
@@ -96,6 +97,26 @@ export function Popup() {
       toast.error('Markdown generation failed');
     }
   }, [captureSelection, settings]);
+
+  // On-open dispatch (#19): consume a pending context-menu capture (at most
+  // once per popup lifetime) and run the SAME selection flow the button uses.
+  // Gated on `loaded` so conversion uses the user's stored settings, and on the
+  // resolved tab so restricted pages stay on the v1 restricted UI.
+  const openDispatched = useRef(false);
+  useEffect(() => {
+    if (openDispatched.current || tab?.id === undefined || !loaded) return;
+    openDispatched.current = true;
+    const tabId = tab.id;
+    // Clear a fallback badge left by the worker regardless of what we do next.
+    chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {});
+    consumePendingSelectionCapture()
+      .then((pendingSelection) => {
+        if (resolveOpenAction({ pendingSelection, restricted }) === 'capture-selection') {
+          void convertSelection();
+        }
+      })
+      .catch(() => {});
+  }, [tab?.id, restricted, loaded, convertSelection]);
 
   const handleSettingChange = useCallback(
     <K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) => {

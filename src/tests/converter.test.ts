@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { convertToMarkdown } from '@/markdown/converter';
+import { convertCapturedSelection, convertToMarkdown } from '@/markdown/converter';
+import { runSelectionCapture } from '@/popup/selection-logic';
 import { calloutKind } from '@/markdown/callouts';
 import { isComplexTable, tableToPlainText } from '@/markdown/tables';
 import { imageAltText, resolveImageUrl } from '@/markdown/images';
@@ -310,5 +311,41 @@ describe('convertToMarkdown — prependTitleHeading option (#11)', () => {
     expect(md).toContain('title: "Test Article"'); // frontmatter source preserved
     expect(md).toContain('source: "https://example.com/articles/post"');
     expect(md).not.toContain('# Test Article'); // ...but no title heading
+  });
+});
+
+// #19 acceptance: the context menu and the popup button must share ONE
+// selection-conversion pipeline. convertCapturedSelection is that pipeline;
+// this pins its output byte-for-byte against the popup-button expression it
+// replaced, so any future fork of the context-menu path fails here.
+describe('convertCapturedSelection — single selection pipeline (#19)', () => {
+  const fixed = new Date('2026-07-04T00:00:00Z');
+  const selection = payload('<p>Selected <strong>fragment</strong> only.</p>', 'Big Page Title');
+
+  it('produces output byte-identical to the popup-button selection pipeline', () => {
+    const viaButton = runSelectionCapture(selection, (p) =>
+      convertToMarkdown(p, settings(), fixed, { prependTitleHeading: false }),
+    );
+    const viaContextMenu = convertCapturedSelection(selection, settings(), fixed);
+    expect(viaContextMenu).toEqual(viaButton);
+    expect(viaContextMenu.kind).toBe('ready');
+    if (viaContextMenu.kind === 'ready' && viaButton.kind === 'ready') {
+      expect(viaContextMenu.markdown).toBe(viaButton.markdown);
+    }
+  });
+
+  it('keeps selection semantics: converts the selection only, no page-title h1', () => {
+    const outcome = convertCapturedSelection(selection, settings(NO_EXTRAS));
+    expect(outcome.kind).toBe('ready');
+    if (outcome.kind === 'ready') {
+      expect(outcome.markdown).toContain('Selected **fragment** only.');
+      expect(outcome.markdown).not.toContain('# Big Page Title');
+    }
+  });
+
+  it('surfaces the no-selection race unchanged (never a whole-page fallback)', () => {
+    expect(convertCapturedSelection({ ok: false, reason: 'no-content' }, settings())).toEqual({
+      kind: 'no-selection',
+    });
   });
 });

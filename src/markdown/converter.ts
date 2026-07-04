@@ -1,6 +1,7 @@
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
-import type { ExtractionSuccess, Settings } from '@/types';
+import { runSelectionCapture, type SelectionOutcome } from '@/popup/selection-logic';
+import type { ExtractionResult, ExtractionSuccess, Settings } from '@/types';
 import { detectLanguage, languageFromClass } from '@/code/language-detector';
 import { buildFrontmatter } from '@/markdown/metadata';
 import { buildToc } from '@/markdown/toc';
@@ -169,4 +170,21 @@ export function convertToMarkdown(
   parts.push(body);
 
   return `${parts.join('\n\n')}\n`;
+}
+
+/**
+ * The ONE selection-conversion pipeline (#19): resolve the captured selection,
+ * convert it without the page-title h1, apply the empty-output gate. Both
+ * popup entries — the "Convert selection" button and a pending context-menu
+ * capture — dispatch here; the context-menu path must never fork its own
+ * conversion (pinned by the identity test in converter.test.ts).
+ */
+export function convertCapturedSelection(
+  result: ExtractionResult,
+  settings: Settings,
+  now?: Date,
+): SelectionOutcome {
+  return runSelectionCapture(result, (p) =>
+    convertToMarkdown(p, settings, now, { prependTitleHeading: false }),
+  );
 }
