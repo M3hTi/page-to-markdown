@@ -11,12 +11,13 @@ A Chrome extension (Manifest V3) that converts the active webpage into clean, re
 - **Code blocks with language detection** — explicit class hints (`language-js`, `lang-python`, `hljs-typescript`) are used first; otherwise highlight.js auto-detects across a restricted 19-language subset, falling back to an untagged fence on low confidence.
 - **Markdown / Preview tabs** — raw Markdown in a read-only textarea, plus a rendered preview (react-markdown + remark-gfm + rehype-highlight).
 - **Copy & Download** — copy to clipboard or download as a `.md` file named from the slugified page title (e.g. `understanding-javascript-closures.md`).
-- **Five output toggles** (persisted via `chrome.storage.sync`, all on by default):
+- **Six toggles** (persisted via `chrome.storage.sync`, all on by default):
   - **Include Metadata** — YAML frontmatter with title, source URL, and export date.
   - **Include Table of Contents** — nested, GitHub-anchor-linked outline of the headings.
   - **Preserve Images** — `![alt](absolute-url)` with lazy-load (`data-src`/`srcset`) fallback; off drops images.
   - **Preserve Links** — links with relative URLs resolved to absolute; off unwraps to plain text.
   - **Detect Code Language** — off emits untagged fences.
+  - **Auto-generate on Open** — the popup converts the page immediately on open (the toolbar's **Regenerate** re-runs it); off restores the v1 click-to-generate flow. A pending context-menu selection capture always takes precedence.
 - **GFM tables** — with a plain-text fallback for tables using `rowspan`/`colspan` or nesting, which GFM cannot express.
 - **Callout detection** — note/tip/important/warning/caution boxes (detected from classes/roles like `note`, `info`, `warn`, `danger`, `callout`, `admonition`, including BEM-style names) become GitHub alerts (`> [!WARNING]`), which GitHub, GitLab, and Obsidian render with icons and colored borders; other renderers degrade gracefully to plain blockquotes. The preview pane renders them with matching icons and borders. Mapping: `note`/`info`/`notice` → `[!NOTE]`, `tip`/`hint` → `[!TIP]`, `important` → `[!IMPORTANT]`, `warning`/`warn`/`attention` → `[!WARNING]`, `caution`/`danger`/`error` → `[!CAUTION]`; generic `callout`/`admonition`/`alert` containers default to `[!NOTE]`.
 
@@ -64,7 +65,7 @@ Placeholder icons can be regenerated with `node scripts/generate-icons.mjs`.
 | `activeTab` | Grants temporary access to the tab you invoke the extension on — no host permissions needed. |
 | `scripting` | Injects the extraction script on demand with `chrome.scripting.executeScript`. |
 | `downloads` | Saves the generated `.md` file via `chrome.downloads.download`. |
-| `storage` | Persists the five settings toggles with `chrome.storage.sync`. It stores nothing but boolean preferences (plus a short-lived in-session pending-capture flag in `chrome.storage.session`). |
+| `storage` | Persists the six settings toggles with `chrome.storage.sync`. It stores nothing but boolean preferences (plus a short-lived in-session pending-capture flag in `chrome.storage.session`). |
 | `contextMenus` | Registers the single "Convert selection to Markdown" right-click item. Grants no page access. |
 
 There are **no host permissions**. A background service worker exists solely because context-menu registration requires one — it registers the menu item and relays clicks to the popup; it holds no state and does nothing else.
@@ -111,7 +112,7 @@ Key MV3 decisions:
 
 ## Privacy
 
-Everything runs locally in your browser. The extension makes **no network requests**, sends page content nowhere, and stores nothing except your five toggle preferences (in `chrome.storage.sync`).
+Everything runs locally in your browser. The extension makes **no network requests**, sends page content nowhere, and stores nothing except your six toggle preferences (in `chrome.storage.sync`).
 
 ## Limitations
 

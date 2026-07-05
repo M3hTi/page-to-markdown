@@ -8,6 +8,7 @@ const ROWS: Array<{ key: keyof Settings; label: string; hint: string }> = [
   { key: 'preserveImages', label: 'Preserve Images', hint: 'Keep images with absolute URLs' },
   { key: 'preserveLinks', label: 'Preserve Links', hint: 'Keep links; off unwraps them to text' },
   { key: 'detectCodeLanguage', label: 'Detect Code Language', hint: 'Tag code fences with a language' },
+  { key: 'autoGenerate', label: 'Auto-generate on Open', hint: 'Convert the page automatically when the popup opens' },
 ];
 
 interface SettingsPanelProps {

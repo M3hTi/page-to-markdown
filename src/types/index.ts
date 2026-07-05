@@ -27,6 +27,8 @@ export interface Settings {
   preserveImages: boolean;
   preserveLinks: boolean;
   detectCodeLanguage: boolean;
+  /** Run whole-page extraction immediately when the popup opens (#21). */
+  autoGenerate: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -35,4 +37,5 @@ export const DEFAULT_SETTINGS: Settings = {
   preserveImages: true,
   preserveLinks: true,
   detectCodeLanguage: true,
+  autoGenerate: true,
 };
