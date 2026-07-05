@@ -4,8 +4,10 @@ import { DEFAULT_SETTINGS, type Settings } from '@/types';
 const STORAGE_KEY = 'page-to-markdown-settings';
 
 /**
- * The five output toggles, persisted with chrome.storage.sync so they
- * follow the user across devices. Defaults: everything on.
+ * The six settings toggles, persisted with chrome.storage.sync so they
+ * follow the user across devices. Defaults: everything on. Older stored
+ * settings simply merge over the defaults, so a newly added toggle (e.g.
+ * autoGenerate, #21) picks up its default for existing users.
  */
 export function useSettings() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);

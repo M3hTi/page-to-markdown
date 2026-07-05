@@ -1,7 +1,7 @@
 import { defineManifest } from '@crxjs/vite-plugin';
 
 // "storage" is included (beyond the minimal activeTab/scripting/downloads set)
-// solely to persist the five settings toggles via chrome.storage.sync.
+// solely to persist the six settings toggles via chrome.storage.sync.
 // "contextMenus" (#19) registers the single "Convert selection to Markdown"
 // right-click item; it grants no page access. The background service worker
 // exists ONLY because context-menu registration requires one — it holds no

@@ -98,10 +98,11 @@ export function Popup() {
     }
   }, [captureSelection, settings]);
 
-  // On-open dispatch (#19): consume a pending context-menu capture (at most
-  // once per popup lifetime) and run the SAME selection flow the button uses.
-  // Gated on `loaded` so conversion uses the user's stored settings, and on the
-  // resolved tab so restricted pages stay on the v1 restricted UI.
+  // On-open dispatch (#19, #21): consume a pending context-menu capture (at
+  // most once per popup lifetime), then let the pure resolver pick between the
+  // SAME selection/whole-page flows the buttons use. Gated on `loaded` so
+  // conversion uses the user's stored settings, and on the resolved tab so
+  // restricted pages stay on the v1 restricted UI.
   const openDispatched = useRef(false);
   useEffect(() => {
     if (openDispatched.current || tab?.id === undefined || !loaded) return;
@@ -111,12 +112,16 @@ export function Popup() {
     chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {});
     consumePendingSelectionCapture()
       .then((pendingSelection) => {
-        if (resolveOpenAction({ pendingSelection, restricted }) === 'capture-selection') {
-          void convertSelection();
-        }
+        const action = resolveOpenAction({
+          pendingSelection,
+          autoGenerate: settings.autoGenerate,
+          restricted,
+        });
+        if (action === 'capture-selection') void convertSelection();
+        else if (action === 'generate') void generate();
       })
       .catch(() => {});
-  }, [tab?.id, restricted, loaded, convertSelection]);
+  }, [tab?.id, restricted, loaded, settings.autoGenerate, convertSelection, generate]);
 
   const handleSettingChange = useCallback(
     <K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) => {

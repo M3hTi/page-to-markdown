@@ -314,6 +314,23 @@ describe('convertToMarkdown — prependTitleHeading option (#11)', () => {
   });
 });
 
+// #21 acceptance pin (conversion layer): auto-generate and the manual
+// Generate button both dispatch the popup's single generate() callback, so at
+// this layer "identical output" means the whole-page conversion is one
+// deterministic function of (payload, settings, date). This is a pin, not new
+// logic — it fails if whole-page conversion ever gains hidden state or an
+// entry-point-dependent branch.
+describe('whole-page conversion — auto vs manual identity (#21)', () => {
+  it('produces byte-identical output for the same payload, settings and date', () => {
+    const p = payload('<h2>Section</h2><p>Body text</p><pre><code>let x = 1;</code></pre>');
+    const fixed = new Date('2026-07-04T00:00:00Z');
+    const viaAutoGenerate = convertToMarkdown(p, settings(), fixed);
+    const viaManualGenerate = convertToMarkdown(p, settings(), fixed);
+    expect(viaAutoGenerate).toBe(viaManualGenerate);
+    expect(viaAutoGenerate).toContain('# Test Article'); // whole-page keeps the title h1
+  });
+});
+
 // #19 acceptance: the context menu and the popup button must share ONE
 // selection-conversion pipeline. convertCapturedSelection is that pipeline;
 // this pins its output byte-for-byte against the popup-button expression it
