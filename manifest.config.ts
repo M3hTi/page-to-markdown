@@ -37,8 +37,8 @@ export default defineManifest({
   commands: {
     _execute_action: {
       suggested_key: {
-        default: 'Ctrl+Shift+M',
-        mac: 'Command+Shift+M',
+        default: 'Ctrl+Shift+Y',
+        mac: 'Command+Shift+Y',
       },
       description: 'Open the Page to Markdown popup',
     },

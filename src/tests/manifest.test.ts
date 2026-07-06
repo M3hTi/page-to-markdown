@@ -32,10 +32,13 @@ describe('manifest surface (#19)', () => {
     expect(m.background?.type).toBe('module');
   });
 
-  it('declares the one keyboard command: _execute_action on Ctrl/Cmd+Shift+M (#20)', () => {
+  it('declares the one keyboard command: _execute_action on Ctrl/Cmd+Shift+Y (#20, #25)', () => {
+    // Ctrl+Shift+M is Chrome's own reserved "Switch Person" shortcut on
+    // Windows/Linux/ChromeOS, so Chrome silently refuses to auto-bind it to
+    // any extension (#25) — Y is conflict-free.
     expect(Object.keys(m.commands ?? {})).toEqual(['_execute_action']);
-    expect(m.commands?._execute_action?.suggested_key?.default).toBe('Ctrl+Shift+M');
-    expect(m.commands?._execute_action?.suggested_key?.mac).toBe('Command+Shift+M');
+    expect(m.commands?._execute_action?.suggested_key?.default).toBe('Ctrl+Shift+Y');
+    expect(m.commands?._execute_action?.suggested_key?.mac).toBe('Command+Shift+Y');
   });
 
   it('REGRESSION GUARD: never declares content_scripts or host_permissions', () => {

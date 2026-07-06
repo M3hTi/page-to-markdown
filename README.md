@@ -6,7 +6,7 @@ A Chrome extension (Manifest V3) that converts the active webpage into clean, re
 
 - **One-click conversion** — extracts the primary readable content with Mozilla Readability and converts it to GFM Markdown with Turndown.
 - **Context-menu capture** — right-click a text selection → **Convert selection to Markdown** opens the popup pre-populated with just that selection (Chrome 127+; on older Chrome the icon shows an `MD` badge — click it to finish, the pending capture stays valid for 60 s).
-- **Keyboard shortcut** — `Ctrl+Shift+M` (`Cmd+Shift+M` on macOS) opens the popup. Rebindable at `chrome://extensions/shortcuts`.
+- **Keyboard shortcut** — `Ctrl+Shift+Y` (`Cmd+Shift+Y` on macOS) opens the popup. Rebindable at `chrome://extensions/shortcuts`.
 - **Noise stripping** — navs, sidebars, footers, cookie banners, newsletter forms, and ad containers are removed before parsing.
 - **Code blocks with language detection** — explicit class hints (`language-js`, `lang-python`, `hljs-typescript`) are used first; otherwise highlight.js auto-detects across a restricted 19-language subset, falling back to an untagged fence on low confidence.
 - **Markdown / Preview tabs** — raw Markdown in a read-only textarea, plus a rendered preview (react-markdown + remark-gfm + rehype-highlight).
