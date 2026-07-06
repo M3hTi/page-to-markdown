@@ -58,6 +58,8 @@ Placeholder icons can be regenerated with `node scripts/generate-icons.mjs`.
 4. Click **Load unpacked** and select the `dist/` folder.
 5. Pin the extension and click its icon on any article page, then press **Generate Markdown**.
 
+> **Keyboard shortcut on a reloaded dev install:** Chrome only auto-assigns a command's `suggested_key` the *first time* it sees that command for a given extension install — it cannot be set programmatically after that, and reloading an unpacked extension with a changed suggested key does not retry the assignment. If `chrome://extensions/shortcuts` shows a blank entry for Page to Markdown, that's this one-time dev-loop artifact, not a bug: open that page and assign the shortcut yourself once. It then persists across every future rebuild. A genuinely fresh install (one that has never loaded a build with this command before) auto-binds correctly with no manual step.
+
 ## Permissions
 
 | Permission | Why |
