@@ -39,3 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   detectCodeLanguage: true,
   autoGenerate: true,
 };
+
+/** Per-site extraction overrides (P2-1): hostname -> extra CSS selectors
+ * removed from the page clone before Readability runs. */
+export type SiteOverrides = Record<string, string[]>;
