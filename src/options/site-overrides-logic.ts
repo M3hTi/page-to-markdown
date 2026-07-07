@@ -70,3 +70,117 @@ export function isValidSelector(selector: string): boolean {
 export function getSiteSelectorsForHostname(overrides: SiteOverrides, hostname: string): string[] {
   return overrides[hostname] ?? [];
 }
+
+export interface OverrideCardInput {
+  id: string;
+  hostname: string;
+  selectorsText: string;
+}
+
+/** Hostnames (already normalized) that appear on more than one card. */
+export function findDuplicateHostnames(hostnames: string[]): Set<string> {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const hostname of hostnames) {
+    if (seen.has(hostname)) duplicates.add(hostname);
+    seen.add(hostname);
+  }
+  return duplicates;
+}
+
+export function overridesByteSize(overrides: SiteOverrides): number {
+  return new TextEncoder().encode(JSON.stringify(overrides)).length;
+}
+
+export function exceedsQuota(overrides: SiteOverrides, limitBytes: number): boolean {
+  return overridesByteSize(overrides) > limitBytes;
+}
+
+/** Loads a stored SiteOverrides map into editable cards for the options page. */
+export function overridesToCards(overrides: SiteOverrides): OverrideCardInput[] {
+  return Object.entries(overrides).map(([hostname, selectors]) => ({
+    id: crypto.randomUUID(),
+    hostname,
+    selectorsText: selectors.join('\n'),
+  }));
+}
+
+export type ValidateOverridesResult =
+  | { ok: true; overrides: SiteOverrides }
+  | { ok: false; cardErrors: Map<string, string[]>; quotaError: string | null };
+
+/**
+ * The entire Save-flow validation as one pure function: drop wholly-empty
+ * cards, normalize + validate hostnames, validate selectors, check
+ * duplicates, check quota. Every applicable error surfaces together in one
+ * pass — this is what the options page's Save button calls directly.
+ * Returns the final map, keyed by normalized hostnames, only when everything
+ * passes; nothing is ever partially saved.
+ */
+export function validateOverrideCards(
+  cards: OverrideCardInput[],
+  quotaLimitBytes: number,
+): ValidateOverridesResult {
+  // Step 0: drop wholly-empty cards (untouched "Add hostname" rows). A card
+  // with a blank hostname but non-blank selectors is NOT dropped here — it
+  // falls through to the hostname-validation check below as a real error.
+  const nonEmpty = cards.filter(
+    (card) => card.hostname.trim() !== '' || card.selectorsText.trim() !== '',
+  );
+
+  const cardErrors = new Map<string, string[]>();
+  const addError = (id: string, message: string) => {
+    cardErrors.set(id, [...(cardErrors.get(id) ?? []), message]);
+  };
+
+  const normalized = nonEmpty.map((card) => ({
+    ...card,
+    normalizedHostname: normalizeHostname(card.hostname),
+  }));
+
+  for (const card of normalized) {
+    if (!isBareHostname(card.normalizedHostname)) {
+      addError(card.id, `"${card.hostname}" is not a valid hostname (no https://, paths, or ports).`);
+    }
+  }
+
+  // Duplicate check runs on normalized values so a case-only collision
+  // ("Example.com" vs "example.com") is caught, not missed.
+  const duplicates = findDuplicateHostnames(normalized.map((c) => c.normalizedHostname));
+  for (const card of normalized) {
+    if (duplicates.has(card.normalizedHostname)) {
+      addError(card.id, `"${card.normalizedHostname}" is used by more than one entry.`);
+    }
+  }
+
+  const parsedByCard = new Map<string, string[]>();
+  for (const card of normalized) {
+    const selectors = parseSelectorsInput(card.selectorsText);
+    parsedByCard.set(card.id, selectors);
+    for (const selector of selectors) {
+      if (!isValidSelector(selector)) {
+        addError(card.id, `"${selector}" is not a valid CSS selector.`);
+      }
+    }
+  }
+
+  if (cardErrors.size > 0) {
+    return { ok: false, cardErrors, quotaError: null };
+  }
+
+  const overrides: SiteOverrides = {};
+  for (const card of normalized) {
+    overrides[card.normalizedHostname] = parsedByCard.get(card.id) ?? [];
+  }
+
+  if (exceedsQuota(overrides, quotaLimitBytes)) {
+    const size = overridesByteSize(overrides);
+    return {
+      ok: false,
+      cardErrors: new Map(),
+      quotaError: `Overrides total ${size} bytes, over the ${quotaLimitBytes}-byte limit. Remove some selectors.`,
+    };
+  }
+
+  return { ok: true, overrides };
+}
