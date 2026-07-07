@@ -1,6 +1,6 @@
 # Per-site extraction overrides — design
 
-Status: approved (brainstorming); revised once during written-spec review (duplicate-hostname handling, selector semantics)
+Status: approved (brainstorming); revised twice during written-spec review (duplicate-hostname handling, selector semantics, hostname normalization/format validation)
 Roadmap ref: `page-to-markdown-v2-roadmap-prompt.md` P2-1 (Phase 2, first sub-project)
 
 ## Scope
@@ -28,14 +28,23 @@ Example: `{ "example.com": ["aside.related", ".newsletter-inline"] }`.
   `page-to-markdown-site-overrides` — separate from the existing six-toggle
   settings key (`page-to-markdown-settings`), since this dataset's size is
   user-controlled and needs its own quota guard.
-- **Hostname matching is exact only** (`location.hostname === key`, byte for
-  byte). No www-stripping, no subdomain wildcards. This matches the
+- **Hostname matching is exact only** (`location.hostname === storedKey`,
+  byte for byte). No www-stripping, no subdomain wildcards. This matches the
   established precedent in `extract.ts`'s `NOISE_CLASS_TOKENS`, which
   deliberately moved from substring to exact-token matching after a real bug
   (a "cookie-recipe" class getting caught by a bare "cookie" filter). A user
   who needs both `example.com` and `www.example.com` adds two entries — this
   is their own list, not a shared database, so the duplication cost is low
   and the collision risk of any fuzzy matching is avoided entirely.
+- **Stored keys are normalized** (trimmed, lowercased) at save time —
+  `location.hostname` is always lowercase per the URL spec, so normalizing
+  on write is what makes the read-side exact match actually reliable
+  regardless of how the user typed it (`Example.com` and `example.com` must
+  end up as the same stored key, not two that silently both "match" the same
+  page at runtime). **Only bare hostnames are accepted as input** — a value
+  containing a scheme, path, port, userinfo, query, or fragment (e.g. pasting
+  a full URL) is rejected at save time rather than silently mangled into a
+  key that could never match anything. See Save flow.
 - **Quota guard:** before saving, compute the UTF-8 byte size of the
   serialized map (`new TextEncoder().encode(JSON.stringify(overrides)).length`)
   and compare against `chrome.storage.sync.QUOTA_BYTES_PER_ITEM` (the real
@@ -80,25 +89,46 @@ mid-typing). All checks run in one pass and **every applicable error is
 surfaced together**, not gated one-at-a-time — a user with two problems fixes
 both before re-clicking Save, instead of playing whack-a-mole:
 
-1. Parse each textarea: split on newlines, trim each line, drop blanks.
-2. Check for duplicate hostnames (post-trim). Any hostname that appears on
+0. Drop any card that is **wholly empty** (blank hostname *and* blank
+   selectors textarea) before any validation runs — this is just an unfilled
+   "Add hostname" row, not an error. A card with a blank hostname but
+   non-blank selectors is *not* dropped here — that's a real mistake (rules
+   with no site to apply them to) and falls through to step 2 as a normal
+   validation failure.
+1. Normalize each remaining card's hostname (`normalizeHostname`: trim,
+   lowercase).
+2. Validate each normalized hostname is a **bare hostname, not a URL**
+   (`isBareHostname`): rejects a leading scheme (`https://`), a path, a
+   port, userinfo, a query string, or a fragment. Implemented by delegating
+   to the platform's own URL parser (`new URL('http://' + normalized)`, then
+   confirming `.hostname` round-trips exactly and nothing else — no path
+   beyond `/`, no port, no credentials, no search, no hash — is populated)
+   rather than a hand-rolled regex, the same "delegate to the browser"
+   approach "Selector semantics" takes below. Invalid hostname fields are
+   flagged inline (e.g. "https://example.com" or "example.com/path" isn't a
+   valid entry); save blocked.
+3. Parse each textarea: split on newlines, trim each line, drop blanks.
+4. Check for duplicate hostnames **using the normalized values from step 1**
+   — this is what catches case-only duplicates too (`Example.com` and
+   `example.com` normalize to the same key). Any hostname that appears on
    more than one card is a **save-blocking validation error**: every
    conflicting card is highlighted inline (e.g. "example.com" appears twice —
    remove or rename one). This was originally spec'd as silent last-write-wins
    object-key semantics, which is a silent-data-loss footgun — a user could
    lose an entire card's selector list with no indication anything happened.
-   Blocking is consistent with how invalid selectors and quota overage are
-   already handled below, so it's not a new interaction pattern.
-3. Validate every parsed selector via a try/catch probe
+   Blocking is consistent with how invalid hostnames, invalid selectors, and
+   quota overage are already handled, so it's not a new interaction pattern.
+5. Validate every parsed selector via a try/catch probe
    (`document.createElement('div').querySelector(selector)` wrapped in
    try/catch — see "Selector semantics" below for exactly what this does and
    doesn't reject). Invalid lines are flagged inline with an error.
-4. If hostnames are unique and all selectors valid, compute the byte size and
-   check the quota (above). If it exceeds the limit, show an inline error
-   naming the overage.
-5. **Only if steps 2–4 all pass**, persist the whole map to
-   `chrome.storage.sync` and show a single success toast. Nothing is ever
-   partially saved.
+6. If hostnames are bare and unique and all selectors valid, compute the
+   byte size and check the quota (above). If it exceeds the limit, show an
+   inline error naming the overage.
+7. **Only if steps 1–6 all pass** (on whatever remains after step 0's drop),
+   persist the whole map — keyed by the
+   normalized hostnames from step 1 — to `chrome.storage.sync` and show a
+   single success toast. Nothing is ever partially saved.
 
 ### Selector semantics
 
@@ -166,11 +196,14 @@ The exposed bridge function's type signature
 
 | Condition | Behavior |
 |---|---|
-| Two or more cards share the same hostname (post-trim) at save time | **Save-blocking validation error**: every conflicting card highlighted inline. Nothing is saved until resolved — prevents the silent last-write-wins data loss an earlier draft of this spec allowed. |
+| Hostname field contains a scheme, path, port, userinfo, query, or fragment (e.g. a pasted full URL) | Rejected inline at save time — not a bare hostname, so it could never match `location.hostname` anyway. See Save flow step 2. |
+| Two hostname fields differ only by case or surrounding whitespace (e.g. `Example.com` vs `example.com `) | Not treated as distinct — both normalize (trim + lowercase) to the same stored key, so this hits the duplicate-hostname check below rather than silently creating two entries that would both match the same page at runtime. |
+| Two or more cards share the same hostname after normalization (trim + lowercase) at save time | **Save-blocking validation error**: every conflicting card highlighted inline. Nothing is saved until resolved — prevents the silent last-write-wins data loss an earlier draft of this spec allowed. |
 | Selector fails to parse (`querySelector` throws) at save time | Inline error on that line; save blocked until fixed or the line is removed. Pseudo-elements (`::before`, etc.) are expected to land here via the browser's own throwing behavior — see "Selector semantics". |
 | A selector parses but matches nothing on a given page (e.g. `html`, or anything simply absent from that page) | Accepted — not an error. A no-op removal is indistinguishable from "nothing to remove here" and is not the extension's business to flag. |
 | Overrides map would exceed 8192 bytes | Inline error stating the overage; save blocked. |
-| Empty hostname input | Ignored — a hostname is required to key the entry. |
+| A card is wholly empty (blank hostname *and* blank selectors) | Silently dropped before validation — an unfilled "Add hostname" row, not an error. See Save flow step 0. |
+| A card has a blank hostname but non-blank selectors | **Not** silently dropped — `isBareHostname('')` is false, so this is a real save-blocking validation error like any other invalid hostname. |
 | Whitespace-only or blank lines in a selector textarea | Filtered out during parsing; never stored. |
 | A stored selector somehow fails at extraction time despite save-time validation | Per-selector try/catch skips it silently, matching the existing built-in-selector behavior; extraction continues. |
 | Active tab has no override entry for its hostname | `overrides[hostname] ?? []` — behaves exactly as today (empty array is a no-op merge). |
@@ -185,8 +218,16 @@ DOM rendering, just decisions:
   case for a pseudo-element (`::before`) asserting it's rejected — this is
   the empirical check that confirms the "browser throws for us" assumption
   actually holds under jsdom, not just in real Chrome.
+- `normalizeHostname(input: string): string` — trims and lowercases; test
+  that leading/trailing whitespace and mixed case both collapse to the same
+  value.
+- `isBareHostname(hostname: string): boolean` — accepts `example.com`;
+  rejects `https://example.com`, `example.com/path`, `example.com:8080`,
+  `user@example.com`, and an empty string.
 - `findDuplicateHostnames(entries: Array<{ hostname: string }>): string[]` (or
   equivalent) — pure function backing the save-blocking duplicate check.
+  Test on **normalized** input so a case-only collision (`Example.com` vs
+  `example.com`) is caught, not just byte-identical duplicates.
 - `overridesByteSize(overrides: SiteOverrides): number` and
   `exceedsQuota(overrides: SiteOverrides): boolean`.
 - Hostname lookup: `overrides[hostname] ?? []` is simple enough it may not
@@ -196,10 +237,11 @@ DOM rendering, just decisions:
   extraction-pipeline test file's pattern).
 
 Component tests (jsdom + react-dom, matching `settings-panel.test.tsx` /
-`capture-actions.test.tsx`): add/remove hostname rows, Save blocked on an
-invalid selector with the inline error shown, Save blocked on a duplicate
-hostname with both cards highlighted, Save succeeding and persisting on
-valid/unique input.
+`capture-actions.test.tsx`): add/remove hostname rows, Save blocked on a
+non-bare hostname (e.g. a pasted URL) with the inline error shown, Save
+blocked on an invalid selector, Save blocked on a duplicate hostname
+(including a case-only duplicate) with both cards highlighted, Save
+succeeding and persisting normalized/unique input.
 
 **Regression guard:** whole-page extraction with an empty (or absent)
 overrides map produces byte-identical output to today's behavior — pinned
