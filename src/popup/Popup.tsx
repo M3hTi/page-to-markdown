@@ -15,6 +15,7 @@ import { convertCapturedSelection, convertToMarkdown } from '@/markdown/converte
 import { markdownFilename } from '@/utils/filename';
 import { copyText } from '@/utils/clipboard';
 import { downloadMarkdown } from '@/utils/download';
+import { siteSelectorsForUrl } from '@/utils/site-overrides';
 import type { CaptureMode, ExtractionResult, ExtractionSuccess } from '@/types';
 
 type ViewState =
@@ -45,7 +46,8 @@ export function Popup() {
 
   // Whole-page capture — unchanged from before.
   const generate = useCallback(async () => {
-    const outcome = await extract();
+    const siteSelectors = await siteSelectorsForUrl(tab?.url);
+    const outcome = await extract(siteSelectors);
 
     if (outcome.status === 'injection-failed') {
       toast.error('Could not access page');
@@ -65,7 +67,7 @@ export function Popup() {
       console.error('Markdown generation failed', err);
       toast.error('Markdown generation failed');
     }
-  }, [extract, settings]);
+  }, [extract, settings, tab?.url]);
 
   // Selection capture — authoritative re-read, then the pure orchestrator decides.
   const convertSelection = useCallback(async () => {
