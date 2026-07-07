@@ -112,6 +112,10 @@ describe('isValidSelector (P2-1)', () => {
   it('rejects a pseudo-element — this is the empirical check for the spec\'s flagged jsdom-vs-Chrome risk: if this fails, jsdom does NOT throw for pseudo-elements the way Chrome does, and isValidSelector needs an explicit rejection added (see spec "Selector semantics")', () => {
     expect(isValidSelector('::before')).toBe(false);
   });
+
+  it('accepts a selector containing "::" inside a quoted attribute value (not a pseudo-element)', () => {
+    expect(isValidSelector('[data-foo="a::b"]')).toBe(true);
+  });
 });
 
 describe('getSiteSelectorsForHostname (P2-1)', () => {

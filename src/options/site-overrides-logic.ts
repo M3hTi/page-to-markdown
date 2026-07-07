@@ -53,8 +53,11 @@ export function parseSelectorsInput(text: string): string[] {
  * special-case code.
  */
 export function isValidSelector(selector: string): boolean {
-  // jsdom doesn't throw for pseudo-elements like Chrome does, so we need this explicit check.
-  if (/::/.test(selector)) return false;
+  // jsdom doesn't throw for pseudo-elements like Chrome does, so we need this
+  // explicit check — but only outside quoted strings, since "::" can appear
+  // legitimately inside an attribute-value selector (e.g. [data-foo="a::b"]).
+  const withoutQuotedStrings = selector.replace(/(['"])(?:(?!\1).)*\1/g, '');
+  if (/::/.test(withoutQuotedStrings)) return false;
   try {
     document.createElement('div').querySelector(selector);
     return true;
