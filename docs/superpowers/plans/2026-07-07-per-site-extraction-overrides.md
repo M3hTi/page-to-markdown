@@ -592,14 +592,55 @@ git commit -m "Add Save-flow validation orchestration for site overrides (P2-1)"
 
 **Files:**
 - Create: `src/utils/site-overrides.ts`
+- Test: `src/tests/site-overrides-storage.test.ts`
 
 **Interfaces:**
 - Consumes: `SiteOverrides` type, `getSiteSelectorsForHostname` (Task 1, `@/options/site-overrides-logic`).
-- Produces: `SITE_OVERRIDES_STORAGE_KEY: string`; `getSiteOverrides(): Promise<SiteOverrides>`; `setSiteOverrides(overrides: SiteOverrides): Promise<void>`; `siteSelectorsForUrl(url: string | undefined): Promise<string[]>`.
+- Produces: `SITE_OVERRIDES_STORAGE_KEY: string`; `getSiteOverrides(): Promise<SiteOverrides>`; `setSiteOverrides(overrides: SiteOverrides): Promise<void>`; `siteSelectorsForUrl(url: string | undefined, loadOverrides?: () => Promise<SiteOverrides>): Promise<string[]>`.
 
-No dedicated test file for this task — it is thin `chrome.storage.sync` wiring, matching this repo's existing precedent that `src/popup/hooks/useSettings.ts` and `src/popup/hooks/useExtraction.ts` (which call `chrome.storage.sync`/`chrome.scripting`/`chrome.tabs` directly) have no dedicated unit tests; only the pure logic they depend on is tested (that's `site-overrides-logic.ts`, covered in Tasks 1–2).
+`getSiteOverrides`/`setSiteOverrides` themselves stay untested — thin `chrome.storage.sync` wiring, matching this repo's existing precedent that `src/popup/hooks/useSettings.ts` and `src/popup/hooks/useExtraction.ts` have no dedicated unit tests for their direct chrome API calls. `siteSelectorsForUrl` is different: it has real branching logic (the URL-parse fallback), so it gets a test — covering only that logic, not the storage read it does on the happy path. To make that possible without mocking a chrome global that doesn't exist in this test environment, `loadOverrides` is an injectable second parameter defaulting to the real `getSiteOverrides`; existing call sites that pass only one argument (Task 4's `Popup.tsx`) are unaffected.
 
-- [ ] **Step 1: Implement the storage module**
+- [ ] **Step 1: Write the failing test**
+
+Create `src/tests/site-overrides-storage.test.ts`:
+
+```ts
+import { describe, expect, it, vi } from 'vitest';
+import { siteSelectorsForUrl } from '@/utils/site-overrides';
+
+// getSiteOverrides/setSiteOverrides stay untested (thin chrome.storage.sync
+// wiring, matching useSettings.ts/useExtraction.ts precedent). This covers
+// siteSelectorsForUrl's only real logic — the URL-parse fallback branches —
+// proven by asserting loadOverrides is never even called for either, not
+// just that the return happens to be [].
+describe('siteSelectorsForUrl — parse-fallback branches (P2-1)', () => {
+  it('resolves to [] without calling loadOverrides when the URL is undefined', async () => {
+    const loadOverrides = vi.fn();
+    const result = await siteSelectorsForUrl(undefined, loadOverrides);
+    expect(result).toEqual([]);
+    expect(loadOverrides).not.toHaveBeenCalled();
+  });
+
+  it('resolves to [] without calling loadOverrides when the URL is unparseable', async () => {
+    const loadOverrides = vi.fn();
+    const result = await siteSelectorsForUrl('not a url', loadOverrides);
+    expect(result).toEqual([]);
+    expect(loadOverrides).not.toHaveBeenCalled();
+  });
+});
+```
+
+- [ ] **Step 2: Run the test to verify it fails — read this step carefully, the failure is not where you'd expect**
+
+Run: `npm test -- src/tests/site-overrides-storage.test.ts`
+Expected: this command will actually report **PASS**, not a failure — because the module doesn't exist yet at all, so this run fails at import resolution (`Cannot find module '@/utils/site-overrides'`). That import failure IS a valid RED (the feature doesn't exist yet), so confirm you see that specific error, not a green run.
+
+There's a second, subtler trap once the module exists but *before* `loadOverrides` is added to its signature (i.e. don't skip ahead and implement Step 4 without doing this check first if you're re-running mid-task): if `siteSelectorsForUrl` only accepts one parameter, calling it with two extra arguments is **not** a runtime error in JavaScript — the extra argument is silently ignored, so both assertions above would pass *vacuously* against the old single-argument implementation (`loadOverrides` is a `vi.fn()` that's never referenced anywhere, so `.not.toHaveBeenCalled()` is trivially true). `npm test` alone cannot catch this, because Vitest transpiles via esbuild without type-checking. The real RED signal for that specific scenario is:
+
+Run: `npm run typecheck`
+Expected (only relevant if you have a one-argument `siteSelectorsForUrl` already in place from a previous attempt): `error TS2554: Expected 1 arguments, but got 2.` at both call sites in the test. If you see this, that confirms the test is correctly wired to fail before the fix — proceed to Step 3. If typecheck is clean with only one parameter declared, stop and re-examine before implementing; a test that can't fail isn't testing anything.
+
+- [ ] **Step 3: Implement the storage module**
 
 Create `src/utils/site-overrides.ts`:
 
@@ -622,9 +663,14 @@ export async function setSiteOverrides(overrides: SiteOverrides): Promise<void> 
  * Resolves the site-specific selectors for a tab's URL, for the popup to
  * pass into extraction. A missing or unparseable URL (e.g. a restricted page
  * that never reaches this point anyway) resolves to no overrides, never a
- * throw.
+ * throw, and never even reads storage. `loadOverrides` defaults to the real
+ * getSiteOverrides; tests inject a mock to prove the fallback branches never
+ * call it.
  */
-export async function siteSelectorsForUrl(url: string | undefined): Promise<string[]> {
+export async function siteSelectorsForUrl(
+  url: string | undefined,
+  loadOverrides: () => Promise<SiteOverrides> = getSiteOverrides,
+): Promise<string[]> {
   if (!url) return [];
   let hostname: string;
   try {
@@ -632,20 +678,25 @@ export async function siteSelectorsForUrl(url: string | undefined): Promise<stri
   } catch {
     return [];
   }
-  const overrides = await getSiteOverrides();
+  const overrides = await loadOverrides();
   return getSiteSelectorsForHostname(overrides, hostname);
 }
 ```
 
-- [ ] **Step 2: Typecheck**
+- [ ] **Step 4: Run the test to verify it passes**
 
-Run: `npm run typecheck`
-Expected: clean. (No test run in this step — there is no test file for this task; the full suite is re-verified at the end of Task 4, which is the first task that actually exercises this module.)
+Run: `npm test -- src/tests/site-overrides-storage.test.ts`
+Expected: PASS, both tests green — and this time genuinely, not vacuously (there is no code path here for it to pass by accident: `loadOverrides` is a distinct parameter now, so `.not.toHaveBeenCalled()` reflects real behavior).
 
-- [ ] **Step 3: Commit**
+- [ ] **Step 5: Full suite + typecheck**
+
+Run: `npm test && npm run typecheck`
+Expected: all tests pass, typecheck clean.
+
+- [ ] **Step 6: Commit**
 
 ```bash
-git add src/utils/site-overrides.ts
+git add src/utils/site-overrides.ts src/tests/site-overrides-storage.test.ts
 git commit -m "Add chrome.storage.sync I/O for site overrides (P2-1)"
 ```
 
@@ -1479,10 +1530,10 @@ to:
 Run: `npm test && npm run typecheck && npm run build`
 Expected: all tests pass, typecheck clean, build succeeds.
 
-Then inspect the build output:
+Then inspect the build output as a manual sanity check — **this is not a re-run of the automated manifest test**. `src/tests/manifest.test.ts` (Steps 8–11 above) asserts only against the *source* `manifest.config.ts` object; it never touches `dist/`, and it stays that way. This step is purely about confirming the build tool's actual on-disk behavior, which the automated test cannot see:
 
 Run: `cat dist/manifest.json` (or open it in an editor)
-Expected: contains `"options_ui": { "page": "src/options/index.html", "open_in_tab": true }`. This path should stay literally as written, unrewritten — confirmed by this repo's own precedent: `action.default_popup` already stays as the literal `"src/popup/index.html"` in the built manifest (only the background entry gets rewritten, to `service-worker-loader.js`, because it's a script rather than an HTML entry). Confirm `dist/src/options/index.html` exists on disk.
+Expected: `options_ui` is present with `open_in_tab: true` and some `page` value. **Do not assume the `page` path stays literally `"src/options/index.html"`** — whatever path CRXJS actually emits there, treat it as the ground truth, not an assumption to confirm. Take that exact path and verify a file exists on disk at `dist/<that path>`.
 
 - [ ] **Step 14: Manual verification in Chrome**
 
