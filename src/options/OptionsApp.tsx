@@ -9,19 +9,29 @@ import {
   validateOverrideCards,
   type OverrideCardInput,
 } from '@/options/site-overrides-logic';
+import type { SiteOverrides } from '@/types';
 
-export function OptionsApp() {
+interface OptionsAppProps {
+  /** Injected in tests; defaults to the real chrome.storage.sync readers/writers. */
+  loadOverrides?: () => Promise<SiteOverrides>;
+  persistOverrides?: (overrides: SiteOverrides) => Promise<void>;
+}
+
+export function OptionsApp({
+  loadOverrides = getSiteOverrides,
+  persistOverrides = setSiteOverrides,
+}: OptionsAppProps = {}) {
   const [cards, setCards] = useState<OverrideCardInput[]>([]);
   const [errors, setErrors] = useState<Map<string, string[]>>(new Map());
   const [quotaError, setQuotaError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    getSiteOverrides()
+    loadOverrides()
       .then((overrides) => setCards(overridesToCards(overrides)))
       .catch((err) => console.error('Failed to load site overrides', err))
       .finally(() => setLoaded(true));
-  }, []);
+  }, [loadOverrides]);
 
   const addCard = useCallback(() => {
     setCards((prev) => [...prev, { id: crypto.randomUUID(), hostname: '', selectorsText: '' }]);
@@ -36,6 +46,11 @@ export function OptionsApp() {
   }, []);
 
   const save = useCallback(async () => {
+    // Initial-load race guard: before the load resolves, `cards` is still []
+    // and indistinguishable from a genuinely-empty list, so saving here would
+    // persist {} and destroy every stored override. The buttons are disabled
+    // while !loaded too; this is the behavioral backstop.
+    if (!loaded) return;
     const result = validateOverrideCards(cards, chrome.storage.sync.QUOTA_BYTES_PER_ITEM);
     if (!result.ok) {
       setErrors(result.cardErrors);
@@ -46,13 +61,13 @@ export function OptionsApp() {
     setErrors(new Map());
     setQuotaError(null);
     try {
-      await setSiteOverrides(result.overrides);
+      await persistOverrides(result.overrides);
       toast.success('Site overrides saved');
     } catch (err) {
       console.error('Failed to save site overrides', err);
       toast.error('Failed to save site overrides');
     }
-  }, [cards]);
+  }, [cards, loaded, persistOverrides]);
 
   return (
     <main className="mx-auto max-w-2xl space-y-4 p-6">
@@ -82,11 +97,11 @@ export function OptionsApp() {
       </div>
 
       <div className="flex gap-2">
-        <Button variant="secondary" onClick={addCard}>
+        <Button variant="secondary" onClick={addCard} disabled={!loaded}>
           <Plus aria-hidden />
           Add hostname
         </Button>
-        <Button onClick={save}>
+        <Button onClick={save} disabled={!loaded}>
           <Save aria-hidden />
           Save
         </Button>

@@ -129,8 +129,5 @@ Everything runs locally in your browser. The extension makes **no network reques
 
 ## Future Enhancements
 
-- Context-menu "Convert selection to Markdown".
-- Keyboard shortcut (`commands`) for one-keystroke export.
-- Per-site extraction overrides (custom noise selectors).
 - Optional image downloading alongside the `.md` file.
 - Batch export of all open tabs.
