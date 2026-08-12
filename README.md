@@ -18,6 +18,7 @@ A Chrome extension (Manifest V3) that converts the active webpage into clean, re
   - **Preserve Links** — links with relative URLs resolved to absolute; off unwraps to plain text.
   - **Detect Code Language** — off emits untagged fences.
   - **Auto-generate on Open** — the popup converts the page immediately on open (the toolbar's **Regenerate** re-runs it); off restores the v1 click-to-generate flow. A pending context-menu selection capture always takes precedence.
+- **Per-site extraction overrides** — an options page (right-click the icon → Options, or the "Manage per-site overrides →" link in the popup) where you map a hostname to extra CSS selectors removed before Readability runs, on top of the built-in noise stripping. Exact hostname match only; validated and quota-guarded at save time.
 - **GFM tables** — with a plain-text fallback for tables using `rowspan`/`colspan` or nesting, which GFM cannot express.
 - **Callout detection** — note/tip/important/warning/caution boxes (detected from classes/roles like `note`, `info`, `warn`, `danger`, `callout`, `admonition`, including BEM-style names) become GitHub alerts (`> [!WARNING]`), which GitHub, GitLab, and Obsidian render with icons and colored borders; other renderers degrade gracefully to plain blockquotes. The preview pane renders them with matching icons and borders. Mapping: `note`/`info`/`notice` → `[!NOTE]`, `tip`/`hint` → `[!TIP]`, `important` → `[!IMPORTANT]`, `warning`/`warn`/`attention` → `[!WARNING]`, `caution`/`danger`/`error` → `[!CAUTION]`; generic `callout`/`admonition`/`alert` containers default to `[!NOTE]`.
 
@@ -69,6 +70,7 @@ Placeholder icons can be regenerated with `node scripts/generate-icons.mjs`.
 | `downloads` | Saves the generated `.md` file via `chrome.downloads.download`. |
 | `storage` | Persists the six settings toggles with `chrome.storage.sync`. It stores nothing but boolean preferences (plus a short-lived in-session pending-capture flag in `chrome.storage.session`). |
 | `contextMenus` | Registers the single "Convert selection to Markdown" right-click item. Grants no page access. |
+| _(no permission)_ | The `options_ui` manifest entry adds a settings page for per-site overrides. Options pages require no permission of their own. |
 
 There are **no host permissions**. A background service worker exists solely because context-menu registration requires one — it registers the menu item and relays clicks to the popup; it holds no state and does nothing else.
 

@@ -238,6 +238,13 @@ export function Popup() {
             </CardHeader>
             <CardContent>
               {loaded && <SettingsPanel settings={settings} onChange={handleSettingChange} />}
+              <button
+                type="button"
+                onClick={() => chrome.runtime.openOptionsPage()}
+                className="mt-3 text-xs text-primary underline-offset-2 hover:underline"
+              >
+                Manage per-site overrides →
+              </button>
             </CardContent>
           </Card>
         </>
