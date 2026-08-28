@@ -99,7 +99,7 @@ function extractSelection(): ExtractionResult {
   };
 }
 
-function extractPage(mode: CaptureMode = 'whole-page'): ExtractionResult {
+function extractPage(mode: CaptureMode = 'whole-page', siteSelectors: string[] = []): ExtractionResult {
   if (mode === 'selection') return extractSelection();
 
   // Readability mutates the DOM it parses, so always work on a deep clone.
@@ -125,7 +125,7 @@ function extractPage(mode: CaptureMode = 'whole-page'): ExtractionResult {
     aside.replaceWith(section);
   }
 
-  for (const selector of NOISE_SELECTORS) {
+  for (const selector of [...NOISE_SELECTORS, ...siteSelectors]) {
     try {
       clone.querySelectorAll(selector).forEach((el) => el.remove());
     } catch {
@@ -157,7 +157,7 @@ function extractPage(mode: CaptureMode = 'whole-page'): ExtractionResult {
 // Both injections share the same isolated world, so window works as a bridge.
 declare global {
   interface Window {
-    __pageToMarkdownExtract?: (mode?: CaptureMode) => ExtractionResult;
+    __pageToMarkdownExtract?: (mode?: CaptureMode, siteSelectors?: string[]) => ExtractionResult;
   }
 }
 window.__pageToMarkdownExtract = extractPage;

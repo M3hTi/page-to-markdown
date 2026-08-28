@@ -14,6 +14,7 @@ export type ExtractionOutcome =
 async function runInjection(
   tabId: number,
   mode: CaptureMode = 'whole-page',
+  siteSelectors: string[] = [],
 ): Promise<ExtractionResult | null> {
   // Pass 1: inject the bundled extractor (Readability + pre-clean) which
   // exposes window.__pageToMarkdownExtract in the isolated world.
@@ -24,8 +25,8 @@ async function runInjection(
   // Pass 2: call it via func injection, which serializes the return value.
   const [result] = await chrome.scripting.executeScript({
     target: { tabId },
-    func: (m: CaptureMode) => window.__pageToMarkdownExtract?.(m) ?? null,
-    args: [mode],
+    func: (m: CaptureMode, s: string[]) => window.__pageToMarkdownExtract?.(m, s) ?? null,
+    args: [mode, siteSelectors],
   });
   return (result?.result as ExtractionResult | null) ?? null;
 }
@@ -59,10 +60,13 @@ export async function captureSelectionFromTab(tabId: number): Promise<Extraction
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function extractFromTab(tabId: number): Promise<ExtractionOutcome> {
+export async function extractFromTab(
+  tabId: number,
+  siteSelectors: string[] = [],
+): Promise<ExtractionOutcome> {
   let result: ExtractionResult | null;
   try {
-    result = await runInjection(tabId);
+    result = await runInjection(tabId, 'whole-page', siteSelectors);
   } catch (err) {
     console.error('Injection failed', err);
     return { status: 'injection-failed' };
@@ -72,7 +76,7 @@ export async function extractFromTab(tabId: number): Promise<ExtractionOutcome> 
     // Likely a dynamic page that hadn't finished rendering; retry once.
     await sleep(RETRY_DELAY_MS);
     try {
-      const retry = await runInjection(tabId);
+      const retry = await runInjection(tabId, 'whole-page', siteSelectors);
       if (retry?.ok && retry.textLength > result.textLength) result = retry;
     } catch (err) {
       console.error('Retry injection failed', err);
@@ -104,15 +108,18 @@ export function useActiveTab() {
 export function useExtraction(tabId: number | undefined) {
   const [loading, setLoading] = useState(false);
 
-  const extract = useCallback(async (): Promise<ExtractionOutcome> => {
-    if (tabId === undefined) return { status: 'injection-failed' };
-    setLoading(true);
-    try {
-      return await extractFromTab(tabId);
-    } finally {
-      setLoading(false);
-    }
-  }, [tabId]);
+  const extract = useCallback(
+    async (siteSelectors: string[] = []): Promise<ExtractionOutcome> => {
+      if (tabId === undefined) return { status: 'injection-failed' };
+      setLoading(true);
+      try {
+        return await extractFromTab(tabId, siteSelectors);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [tabId],
+  );
 
   const captureSelection = useCallback(async (): Promise<ExtractionResult> => {
     if (tabId === undefined) throw new Error('No active tab');

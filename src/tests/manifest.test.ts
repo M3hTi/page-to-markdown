@@ -16,6 +16,7 @@ type ManifestShape = {
     string,
     { suggested_key?: { default?: string; mac?: string }; description?: string }
   >;
+  options_ui?: { page?: string; open_in_tab?: boolean };
 };
 
 const m = manifest as unknown as ManifestShape;
@@ -39,6 +40,13 @@ describe('manifest surface (#19)', () => {
     expect(Object.keys(m.commands ?? {})).toEqual(['_execute_action']);
     expect(m.commands?._execute_action?.suggested_key?.default).toBe('Ctrl+Shift+Y');
     expect(m.commands?._execute_action?.suggested_key?.mac).toBe('Command+Shift+Y');
+  });
+
+  it('declares the options page as a full tab, with no new permission (P2-1)', () => {
+    expect(m.options_ui).toEqual({ page: 'src/options/index.html', open_in_tab: true });
+    expect(m.permissions?.slice().sort()).toEqual(
+      ['activeTab', 'contextMenus', 'downloads', 'scripting', 'storage'].sort(),
+    );
   });
 
   it('REGRESSION GUARD: never declares content_scripts or host_permissions', () => {

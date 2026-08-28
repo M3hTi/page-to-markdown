@@ -1,11 +1,14 @@
 import { defineManifest } from '@crxjs/vite-plugin';
 
 // "storage" is included (beyond the minimal activeTab/scripting/downloads set)
-// solely to persist the six settings toggles via chrome.storage.sync.
+// solely to persist the six settings toggles and the site-overrides map via
+// chrome.storage.sync.
 // "contextMenus" (#19) registers the single "Convert selection to Markdown"
 // right-click item; it grants no page access. The background service worker
 // exists ONLY because context-menu registration requires one — it holds no
 // state and does nothing else.
+// options_ui (P2-1) adds the per-site-overrides settings page. It requires
+// no permission of its own.
 export default defineManifest({
   manifest_version: 3,
   name: 'Page to Markdown',
@@ -30,6 +33,10 @@ export default defineManifest({
   background: {
     service_worker: 'src/background/index.ts',
     type: 'module',
+  },
+  options_ui: {
+    page: 'src/options/index.html',
+    open_in_tab: true,
   },
   // _execute_action (#20) opens the popup with one keystroke; Chrome dispatches
   // it natively, so no code and no permission are involved. Users rebind it at

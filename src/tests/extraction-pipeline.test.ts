@@ -323,3 +323,49 @@ describe('selection extraction seam — Phase B: conversion interaction (#10)', 
     expect(md.trim()).toBe('');
   });
 });
+
+describe('per-site extraction overrides (P2-1)', () => {
+  it('removes elements matching a site-specific selector alongside the built-in noise selectors', async () => {
+    document.title = 'Variables';
+    document.body.innerHTML = `<article>
+      <h1>Variables</h1>
+      ${filler}
+      <div class="custom-promo">STRIP-ME this should be removed by the site override.</div>
+      ${filler}
+    </article>`;
+    await import('@/content/extract');
+    const fn = (
+      window as unknown as {
+        __pageToMarkdownExtract?: (
+          mode?: 'whole-page' | 'selection',
+          siteSelectors?: string[],
+        ) => ExtractionResult;
+      }
+    ).__pageToMarkdownExtract!;
+    const result = fn('whole-page', ['.custom-promo']);
+    expect(result.ok).toBe(true);
+    const md = convertToMarkdown(result as ExtractionSuccess, {
+      ...DEFAULT_SETTINGS,
+      includeMetadata: false,
+      includeToc: false,
+    });
+    expect(md).not.toContain('STRIP-ME');
+  });
+
+  it('REGRESSION GUARD: no siteSelectors argument produces byte-identical output to before', async () => {
+    document.title = 'Variables';
+    document.body.innerHTML = `<article><h1>Variables</h1>${filler}</article>`;
+    await import('@/content/extract');
+    const fn = (
+      window as unknown as {
+        __pageToMarkdownExtract?: (
+          mode?: 'whole-page' | 'selection',
+          siteSelectors?: string[],
+        ) => ExtractionResult;
+      }
+    ).__pageToMarkdownExtract!;
+    // extractPage clones the document before Readability touches it, so
+    // calling fn() twice against the same untouched document.body is safe.
+    expect(fn('whole-page', [])).toEqual(fn());
+  });
+});
