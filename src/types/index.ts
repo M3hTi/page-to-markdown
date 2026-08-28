@@ -1,3 +1,5 @@
+import { DEFAULT_FRONTMATTER_TEMPLATE } from '@/markdown/metadata';
+
 /** Serializable payload returned from the injected extraction script. */
 export interface ExtractionSuccess {
   ok: true;
@@ -29,6 +31,8 @@ export interface Settings {
   detectCodeLanguage: boolean;
   /** Run whole-page extraction immediately when the popup opens (#21). */
   autoGenerate: boolean;
+  /** User-editable YAML frontmatter template (P2-3). */
+  frontmatterTemplate: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -38,6 +42,7 @@ export const DEFAULT_SETTINGS: Settings = {
   preserveLinks: true,
   detectCodeLanguage: true,
   autoGenerate: true,
+  frontmatterTemplate: DEFAULT_FRONTMATTER_TEMPLATE,
 };
 
 /** Per-site extraction overrides (P2-1): hostname -> extra CSS selectors

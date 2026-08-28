@@ -3,7 +3,7 @@ import { gfm } from 'turndown-plugin-gfm';
 import { runSelectionCapture, type SelectionOutcome } from '@/popup/selection-logic';
 import type { ExtractionResult, ExtractionSuccess, Settings } from '@/types';
 import { detectLanguage, languageFromClass } from '@/code/language-detector';
-import { buildFrontmatter } from '@/markdown/metadata';
+import { renderFrontmatter } from '@/markdown/metadata';
 import { buildToc } from '@/markdown/toc';
 import { calloutKind } from '@/markdown/callouts';
 import { isComplexTable, tableToPlainText } from '@/markdown/tables';
@@ -161,7 +161,14 @@ export function convertToMarkdown(
 
   const parts: string[] = [];
   if (settings.includeMetadata) {
-    parts.push(buildFrontmatter(payload.title, payload.url, now));
+    parts.push(
+      renderFrontmatter(settings.frontmatterTemplate, {
+        title: payload.title,
+        url: payload.url,
+        byline: payload.byline,
+        date: now,
+      }),
+    );
   }
   if (settings.includeToc) {
     const toc = buildToc(body);
