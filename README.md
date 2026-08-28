@@ -142,7 +142,8 @@ The whole folder can be moved into an Obsidian vault as a unit and the images st
 
 ## Limitations
 
-- The image-download summary toast is rendered by the popup, so closing the popup mid-save loses the summary — Chrome still finishes every download. Images still in flight after 15 s are counted as neither saved nor failed.
+- With **Download Images** on, the `.md` is written *after* the images settle, because Chrome corrects an image's extension to match its actual bytes and the links have to match. Closing the popup mid-save therefore loses the `.md`, though the images still land. Images still in flight after 15 s keep the requested name, which is the one case where a link can go stale.
+- A third-party download manager (IDM, FDM, and similar) that registers `chrome.downloads.onDeterminingFilename` overrides the filename this extension asks for, which flattens the export into your downloads root under the server's own names. Disable it to use **Download Images**.
 - Readability targets article-like pages; web apps, dashboards, and image-heavy pages may yield little or no content.
 - Tables with `rowspan`/`colspan` or nested tables are downgraded to plain-text lines (GFM cannot express them).
 - Language auto-detection is heuristic; ambiguous snippets are left untagged by design (relevance < 5).

@@ -1,3 +1,5 @@
+import type { AssetOutcome, ImageAsset } from '@/utils/image-assets';
+
 /**
  * Triggers a .md download from the popup. MV3 service workers lack
  * URL.createObjectURL, so the Blob URL is created here in the popup
@@ -36,6 +38,24 @@ function startDownload(options: chrome.downloads.DownloadOptions): Promise<numbe
 export interface AssetDownloadResult {
   saved: number;
   failed: number;
+  /** What Chrome actually wrote, per asset — the Markdown is reconciled against this. */
+  outcomes: AssetOutcome[];
+}
+
+/** Basename of the absolute path Chrome reports for a finished download. */
+function basename(path: string): string {
+  return path.split(/[\/]/).pop() ?? '';
+}
+
+/** Asks Chrome for the name it settled on, which may differ from the request:
+ * the extension is corrected to match the bytes, and collisions get " (1)". */
+function actualFilename(id: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    chrome.downloads.search({ id }, (items) => {
+      const name = items?.[0]?.filename;
+      resolve(name ? basename(name) : null);
+    });
+  });
 }
 
 /**
@@ -48,13 +68,14 @@ export interface AssetDownloadResult {
  *
  * ponytail: images still in flight when the timeout expires count as neither
  * saved nor failed — a slow CDN is not a failure, and Chrome finishes the
- * download regardless of what this popup is still around to see.
+ * download regardless of what this popup is still around to see. Their links
+ * keep the requested name, which is the one case that can still go stale.
  */
 export async function downloadImageAssets(
-  assets: Array<{ url: string; filename: string }>,
+  assets: ImageAsset[],
   timeoutMs = 15_000,
 ): Promise<AssetDownloadResult> {
-  if (assets.length === 0) return { saved: 0, failed: 0 };
+  if (assets.length === 0) return { saved: 0, failed: 0, outcomes: [] };
 
   const settled = new Map<number, boolean>();
   let onSettle = () => {};
@@ -68,18 +89,20 @@ export async function downloadImageAssets(
   chrome.downloads.onChanged.addListener(listener);
 
   try {
-    const ids: number[] = [];
-    let rejected = 0;
+    // id === null means Chrome refused it outright (unsupported scheme, illegal
+    // filename); the asset order is kept so outcomes line up with the plan.
+    const started: Array<{ asset: ImageAsset; id: number | null }> = [];
 
     for (const asset of assets) {
       try {
-        ids.push(await startDownload({ url: asset.url, filename: asset.filename, saveAs: false }));
+        const id = await startDownload({ url: asset.url, filename: asset.filename, saveAs: false });
+        started.push({ asset, id });
       } catch (err) {
-        // Chrome refused it outright — unsupported scheme, illegal filename.
         console.warn('Image download rejected', asset.url, err);
-        rejected++;
+        started.push({ asset, id: null });
       }
     }
+    const ids = started.map((s) => s.id).filter((id): id is number => id !== null);
 
     await new Promise<void>((resolve) => {
       const allSettled = () => ids.every((id) => settled.has(id));
@@ -98,9 +121,17 @@ export async function downloadImageAssets(
       };
     });
 
+    const outcomes: AssetOutcome[] = await Promise.all(
+      started.map(async ({ asset, id }) => ({
+        asset,
+        savedAs: id !== null && settled.get(id) !== false ? await actualFilename(id) : null,
+      })),
+    );
+
     return {
-      saved: ids.filter((id) => settled.get(id) === true).length,
-      failed: rejected + ids.filter((id) => settled.get(id) === false).length,
+      saved: outcomes.filter((o) => o.savedAs !== null).length,
+      failed: outcomes.filter((o) => o.savedAs === null).length,
+      outcomes,
     };
   } finally {
     chrome.downloads.onChanged.removeListener(listener);

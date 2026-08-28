@@ -15,7 +15,7 @@ import { convertCapturedSelection, convertToMarkdown } from '@/markdown/converte
 import { validateFrontmatterTemplate } from '@/markdown/metadata';
 import { copyText } from '@/utils/clipboard';
 import { downloadImageAssets, downloadMarkdown } from '@/utils/download';
-import { planDownload } from '@/utils/image-assets';
+import { applyAssetOutcomes, planDownload } from '@/utils/image-assets';
 import { siteSelectorsForUrl } from '@/utils/site-overrides';
 import type { CaptureMode, ExtractionResult, ExtractionSuccess } from '@/types';
 
@@ -177,15 +177,20 @@ export function Popup() {
       settings.downloadImages && settings.preserveImages,
     );
     try {
-      await downloadMarkdown(plan.markdown, plan.mdFilename);
       if (plan.assets.length === 0) {
+        await downloadMarkdown(plan.markdown, plan.mdFilename);
         toast.success('Markdown downloaded');
         return;
       }
 
+      // Images first: Chrome corrects extensions and uniquifies collisions, so
+      // the real names have to be known before the .md that links to them is
+      // written. A failed image gets its absolute URL back.
       const pending = toast.loading(`Saving ${plan.assets.length} images…`);
-      const { failed } = await downloadImageAssets(plan.assets);
+      const { failed, outcomes } = await downloadImageAssets(plan.assets);
+      await downloadMarkdown(applyAssetOutcomes(plan.markdown, outcomes), plan.mdFilename);
       toast.dismiss(pending);
+
       if (failed > 0) {
         toast.warning(
           `Downloaded — ${failed} of ${plan.assets.length} images could not be saved`,

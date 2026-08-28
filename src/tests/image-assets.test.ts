@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planDownload } from '@/utils/image-assets';
+import { applyAssetOutcomes, planDownload } from '@/utils/image-assets';
 
 // planDownload is the whole of P2-2's logic: it decides the download layout and
 // rewrites the Markdown. The chrome.downloads calls it feeds stay thin and
@@ -124,5 +124,60 @@ describe('planDownload — URLs it deliberately leaves alone (P2-2)', () => {
 
     expect(plan.assets).toEqual([]);
     expect(plan.markdown).toBe(md);
+  });
+});
+
+describe('applyAssetOutcomes — reconciling with what Chrome actually saved (P2-2)', () => {
+  const asset = (filename: string, url: string) => ({ url, filename });
+
+  it('rewrites the link when Chrome corrected the extension', () => {
+    // Chrome renames .png -> .jpg when the bytes are a JPEG, which is exactly
+    // what an extension-less CDN URL produces.
+    const md = '![a](assets/01-photo.png)';
+    const out = applyAssetOutcomes(md, [
+      { asset: asset('post/assets/01-photo.png', 'https://e.com/photo'), savedAs: '01-photo.jpg' },
+    ]);
+    expect(out).toBe('![a](assets/01-photo.jpg)');
+  });
+
+  it('rewrites every reference to a repeated image', () => {
+    const md = '![a](assets/01-p.png)\n\n![b](assets/01-p.png)';
+    const out = applyAssetOutcomes(md, [
+      { asset: asset('post/assets/01-p.png', 'https://e.com/p'), savedAs: '01-p.webp' },
+    ]);
+    expect(out).toBe('![a](assets/01-p.webp)\n\n![b](assets/01-p.webp)');
+  });
+
+  it('follows Chrome uniquifying a name that already existed', () => {
+    const md = '![a](assets/01-p.jpg)';
+    const out = applyAssetOutcomes(md, [
+      { asset: asset('post/assets/01-p.jpg', 'https://e.com/p.jpg'), savedAs: '01-p (1).jpg' },
+    ]);
+    expect(out).toBe('![a](<assets/01-p (1).jpg>)');
+  });
+
+  it('restores the absolute URL for an image that failed to save', () => {
+    const md = '![a](assets/01-p.png)';
+    const out = applyAssetOutcomes(md, [
+      { asset: asset('post/assets/01-p.png', 'https://e.com/p.png'), savedAs: null },
+    ]);
+    expect(out).toBe('![a](https://e.com/p.png)');
+  });
+
+  it('leaves the Markdown untouched when the saved name matches what was asked', () => {
+    const md = '![a](assets/01-p.jpg)\n\ntext';
+    const out = applyAssetOutcomes(md, [
+      { asset: asset('post/assets/01-p.jpg', 'https://e.com/p.jpg'), savedAs: '01-p.jpg' },
+    ]);
+    expect(out).toBe(md);
+  });
+
+  it('does not corrupt a name that is a prefix of another', () => {
+    const md = '![a](assets/01-p.png)\n![b](assets/01-p.png.png)';
+    const out = applyAssetOutcomes(md, [
+      { asset: asset('post/assets/01-p.png', 'https://e.com/a'), savedAs: '01-p.jpg' },
+      { asset: asset('post/assets/01-p.png.png', 'https://e.com/b'), savedAs: '01-p.png.gif' },
+    ]);
+    expect(out).toBe('![a](assets/01-p.jpg)\n![b](assets/01-p.png.gif)');
   });
 });

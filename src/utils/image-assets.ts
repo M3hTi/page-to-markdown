@@ -141,3 +141,47 @@ export function planDownload(
     assets: [...byUrl.values()],
   };
 }
+
+export interface AssetOutcome {
+  asset: ImageAsset;
+  /** Basename Chrome actually wrote, or null when the download failed. */
+  savedAs: string | null;
+}
+
+/** A destination with spaces or parens has to be angle-bracketed to survive `![](…)`. */
+function markdownDestination(path: string): string {
+  return /[\s()]/.test(path) ? `<${path}>` : path;
+}
+
+/**
+ * Reconciles the Markdown with what Chrome actually wrote to disk (P2-2).
+ *
+ * The names planDownload picks are a *request*, not a promise. Chrome corrects
+ * the extension to match the bytes it received — an extension-less CDN URL is
+ * asked for as .png and lands as .jpg — and uniquifies a name that already
+ * exists into `name (1).jpg`. Writing the requested names into the Markdown
+ * therefore produces links to files that do not exist, so the .md is written
+ * only after the images have settled and reported their real names.
+ *
+ * An image that failed gets its absolute URL back, so the link still resolves
+ * online instead of pointing at nothing.
+ */
+export function applyAssetOutcomes(markdown: string, outcomes: AssetOutcome[]): string {
+  const replacements = new Map<string, string>();
+
+  for (const { asset, savedAs } of outcomes) {
+    const requested = `assets/${asset.filename.split('/').pop()}`;
+    const actual = savedAs === null ? asset.url : `assets/${savedAs}`;
+    if (actual !== requested) replacements.set(requested, markdownDestination(actual));
+  }
+  if (replacements.size === 0) return markdown;
+
+  // Whole-destination matches only, so `01-p.png` never clobbers `01-p.png.png`.
+  let out = markdown;
+  for (const ref of imageRefs(markdown).reverse()) {
+    const target = replacements.get(ref.url);
+    if (target === undefined) continue;
+    out = out.slice(0, ref.start) + target + out.slice(ref.end);
+  }
+  return out;
+}
