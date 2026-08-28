@@ -3,6 +3,9 @@ import { Plus, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/popup/components/ui/button';
 import { HostnameCard } from '@/options/components/HostnameCard';
+import { FrontmatterTemplateCard } from '@/options/components/FrontmatterTemplateCard';
+import { useSettings } from '@/popup/hooks/useSettings';
+import { validateFrontmatterTemplate } from '@/markdown/metadata';
 import { getSiteOverrides, setSiteOverrides } from '@/utils/site-overrides';
 import {
   overridesToCards,
@@ -21,6 +24,10 @@ export function OptionsApp({
   loadOverrides = getSiteOverrides,
   persistOverrides = setSiteOverrides,
 }: OptionsAppProps = {}) {
+  // ponytail: the template shares the popup's settings object, so an edit here
+  // and a toggle in an open popup can clobber each other. Give it its own
+  // storage key if that ever actually bites.
+  const { settings, updateSetting } = useSettings();
   const [cards, setCards] = useState<OverrideCardInput[]>([]);
   const [errors, setErrors] = useState<Map<string, string[]>>(new Map());
   const [quotaError, setQuotaError] = useState<string | null>(null);
@@ -71,17 +78,20 @@ export function OptionsApp({
 
   return (
     <main className="mx-auto max-w-2xl space-y-4 p-6">
-      <header>
-        <h1 className="text-lg font-semibold">Per-site extraction overrides</h1>
-        <p className="text-sm text-muted-foreground">
-          Add CSS selectors to remove from a specific site before converting it, on top of the
-          built-in noise removal.
-        </p>
-      </header>
+      <h1 className="text-lg font-semibold">Page to Markdown options</h1>
 
-      {quotaError && <p className="text-sm text-destructive">{quotaError}</p>}
+      <section className="space-y-3">
+        <header>
+          <h2 className="text-base font-semibold">Per-site extraction overrides</h2>
+          <p className="text-sm text-muted-foreground">
+            Add CSS selectors to remove from a specific site before converting it, on top of the
+            built-in noise removal.
+          </p>
+        </header>
 
-      <div className="space-y-3">
+        {quotaError && <p className="text-sm text-destructive">{quotaError}</p>}
+
+        <div className="space-y-3">
         {loaded &&
           cards.map((card) => (
             <HostnameCard
@@ -94,18 +104,34 @@ export function OptionsApp({
               onRemove={() => removeCard(card.id)}
             />
           ))}
-      </div>
+        </div>
 
-      <div className="flex gap-2">
-        <Button variant="secondary" onClick={addCard} disabled={!loaded}>
-          <Plus aria-hidden />
-          Add hostname
-        </Button>
-        <Button onClick={save} disabled={!loaded}>
-          <Save aria-hidden />
-          Save
-        </Button>
-      </div>
+        <div className="flex gap-2">
+          <Button variant="secondary" onClick={addCard} disabled={!loaded}>
+            <Plus aria-hidden />
+            Add hostname
+          </Button>
+          <Button onClick={save} disabled={!loaded}>
+            <Save aria-hidden />
+            Save
+          </Button>
+        </div>
+      </section>
+
+      <section className="space-y-2">
+        <header>
+          <h2 className="text-base font-semibold">Frontmatter template</h2>
+          <p className="text-sm text-muted-foreground">
+            The YAML block prepended to each export, when &ldquo;Include metadata&rdquo; is on.
+            Saved as you type; an invalid template falls back to the default.
+          </p>
+        </header>
+        <FrontmatterTemplateCard
+          template={settings.frontmatterTemplate}
+          error={validateFrontmatterTemplate(settings.frontmatterTemplate)}
+          onChange={(value) => updateSetting('frontmatterTemplate', value)}
+        />
+      </section>
     </main>
   );
 }

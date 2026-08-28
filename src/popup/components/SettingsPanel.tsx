@@ -2,8 +2,11 @@ import { Label } from '@/popup/components/ui/label';
 import { Switch } from '@/popup/components/ui/switch';
 import type { Settings } from '@/types';
 
-const ROWS: Array<{ key: keyof Settings; label: string; hint: string }> = [
-  { key: 'includeMetadata', label: 'Include Metadata', hint: 'YAML frontmatter with title, source and date' },
+/** Only the toggles belong here; frontmatterTemplate (P2-3) lives in Options. */
+type ToggleKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
+
+const ROWS: Array<{ key: ToggleKey; label: string; hint: string }> = [
+  { key: 'includeMetadata', label: 'Include Metadata', hint: 'YAML frontmatter from the template in Options' },
   { key: 'includeToc', label: 'Include Table of Contents', hint: 'Linked outline built from headings' },
   { key: 'preserveImages', label: 'Preserve Images', hint: 'Keep images with absolute URLs' },
   { key: 'preserveLinks', label: 'Preserve Links', hint: 'Keep links; off unwraps them to text' },

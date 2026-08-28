@@ -12,12 +12,13 @@ A Chrome extension (Manifest V3) that converts the active webpage into clean, re
 - **Markdown / Preview tabs** — raw Markdown in a read-only textarea, plus a rendered preview (react-markdown + remark-gfm + rehype-highlight).
 - **Copy & Download** — copy to clipboard or download as a `.md` file named from the slugified page title (e.g. `understanding-javascript-closures.md`).
 - **Six toggles** (persisted via `chrome.storage.sync`, all on by default):
-  - **Include Metadata** — YAML frontmatter with title, source URL, and export date.
+  - **Include Metadata** — YAML frontmatter, rendered from the frontmatter template (title, source URL, and export date by default).
   - **Include Table of Contents** — nested, GitHub-anchor-linked outline of the headings.
   - **Preserve Images** — `![alt](absolute-url)` with lazy-load (`data-src`/`srcset`) fallback; off drops images.
   - **Preserve Links** — links with relative URLs resolved to absolute; off unwraps to plain text.
   - **Detect Code Language** — off emits untagged fences.
   - **Auto-generate on Open** — the popup converts the page immediately on open (the toolbar's **Regenerate** re-runs it); off restores the v1 click-to-generate flow. A pending context-menu selection capture always takes precedence.
+- **Frontmatter template** — the options page carries an editable YAML block, saved as you type. Substitutes `{{title}}`, `{{url}}`, `{{date}}`, and `{{byline}}` (plain string replacement, no template engine); values are escaped for double-quoted YAML scalars. Must be `---`-fenced — an invalid template is ignored, the export falls back to the default block, and the popup says so once.
 - **Per-site extraction overrides** — an options page (right-click the icon → Options, or the "Manage per-site overrides →" link in the popup) where you map a hostname to extra CSS selectors removed before Readability runs, on top of the built-in noise stripping. Exact hostname match only; validated and quota-guarded at save time.
 - **GFM tables** — with a plain-text fallback for tables using `rowspan`/`colspan` or nesting, which GFM cannot express.
 - **Callout detection** — note/tip/important/warning/caution boxes (detected from classes/roles like `note`, `info`, `warn`, `danger`, `callout`, `admonition`, including BEM-style names) become GitHub alerts (`> [!WARNING]`), which GitHub, GitLab, and Obsidian render with icons and colored borders; other renderers degrade gracefully to plain blockquotes. The preview pane renders them with matching icons and borders. Mapping: `note`/`info`/`notice` → `[!NOTE]`, `tip`/`hint` → `[!TIP]`, `important` → `[!IMPORTANT]`, `warning`/`warn`/`attention` → `[!WARNING]`, `caution`/`danger`/`error` → `[!CAUTION]`; generic `callout`/`admonition`/`alert` containers default to `[!NOTE]`.

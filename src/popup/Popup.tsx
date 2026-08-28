@@ -12,6 +12,7 @@ import { selectionAffordance } from '@/popup/selection-logic';
 import { resolveOpenAction } from '@/popup/open-action';
 import { consumePendingSelectionCapture } from '@/utils/pending-capture';
 import { convertCapturedSelection, convertToMarkdown } from '@/markdown/converter';
+import { validateFrontmatterTemplate } from '@/markdown/metadata';
 import { markdownFilename } from '@/utils/filename';
 import { copyText } from '@/utils/clipboard';
 import { downloadMarkdown } from '@/utils/download';
@@ -43,6 +44,15 @@ export function Popup() {
   }, [tab?.id, restricted]);
 
   const affordance = selectionAffordance(selectionPresent);
+
+  // A stored template can be invalid (edited in another version, synced from
+  // another device). Conversion silently falls back to the default; say so
+  // once, so the missing fields aren't a mystery.
+  useEffect(() => {
+    if (!loaded || !settings.includeMetadata) return;
+    const error = validateFrontmatterTemplate(settings.frontmatterTemplate);
+    if (error) toast.warning(`Frontmatter template ignored: ${error}`);
+  }, [loaded, settings.includeMetadata, settings.frontmatterTemplate]);
 
   // Whole-page capture — unchanged from before.
   const generate = useCallback(async () => {
