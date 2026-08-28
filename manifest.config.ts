@@ -9,6 +9,10 @@ import { defineManifest } from '@crxjs/vite-plugin';
 // state and does nothing else.
 // options_ui (P2-1) adds the per-site-overrides settings page. It requires
 // no permission of its own.
+// "downloads" (P2-2) also carries the optional image download: Chrome fetches
+// each referenced image itself, which is why saving them alongside the .md
+// needs no host permission and hits no CORS wall. Off by default — it is the
+// extension's only outbound network activity.
 export default defineManifest({
   manifest_version: 3,
   name: 'Page to Markdown',

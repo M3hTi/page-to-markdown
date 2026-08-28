@@ -13,9 +13,9 @@ import { resolveOpenAction } from '@/popup/open-action';
 import { consumePendingSelectionCapture } from '@/utils/pending-capture';
 import { convertCapturedSelection, convertToMarkdown } from '@/markdown/converter';
 import { validateFrontmatterTemplate } from '@/markdown/metadata';
-import { markdownFilename } from '@/utils/filename';
 import { copyText } from '@/utils/clipboard';
-import { downloadMarkdown } from '@/utils/download';
+import { downloadImageAssets, downloadMarkdown } from '@/utils/download';
+import { applyAssetOutcomes, planDownload } from '@/utils/image-assets';
 import { siteSelectorsForUrl } from '@/utils/site-overrides';
 import type { CaptureMode, ExtractionResult, ExtractionSuccess } from '@/types';
 
@@ -166,16 +166,43 @@ export function Popup() {
     }
   }, [view]);
 
+  // With images on the export becomes a <slug>/ folder holding the .md and an
+  // assets/ directory (P2-2). preserveImages gates it: with images stripped from
+  // the output there is nothing to save.
   const handleDownload = useCallback(async () => {
     if (view.kind !== 'ready') return;
+    const plan = planDownload(
+      view.markdown,
+      view.title,
+      settings.downloadImages && settings.preserveImages,
+    );
     try {
-      await downloadMarkdown(view.markdown, markdownFilename(view.title));
-      toast.success('Markdown downloaded');
+      if (plan.assets.length === 0) {
+        await downloadMarkdown(plan.markdown, plan.mdFilename);
+        toast.success('Markdown downloaded');
+        return;
+      }
+
+      // Images first: Chrome corrects extensions and uniquifies collisions, so
+      // the real names have to be known before the .md that links to them is
+      // written. A failed image gets its absolute URL back.
+      const pending = toast.loading(`Saving ${plan.assets.length} images…`);
+      const { failed, outcomes } = await downloadImageAssets(plan.assets);
+      await downloadMarkdown(applyAssetOutcomes(plan.markdown, outcomes), plan.mdFilename);
+      toast.dismiss(pending);
+
+      if (failed > 0) {
+        toast.warning(
+          `Downloaded — ${failed} of ${plan.assets.length} images could not be saved`,
+        );
+      } else {
+        toast.success(`Downloaded with ${plan.assets.length} images`);
+      }
     } catch (err) {
       console.error('Download failed', err);
       toast.error(`Download failed: ${err instanceof Error ? err.message : 'unknown error'}`);
     }
-  }, [view]);
+  }, [settings.downloadImages, settings.preserveImages, view]);
 
   const messages: Partial<Record<ViewState['kind'], string>> = {
     'no-content': 'No readable content found on this page. Try an article or documentation page instead.',
