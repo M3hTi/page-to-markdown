@@ -38,23 +38,17 @@ function startDownload(options: chrome.downloads.DownloadOptions): Promise<numbe
 export interface AssetDownloadResult {
   saved: number;
   failed: number;
-  /** What Chrome actually wrote, per asset — the Markdown is reconciled against this. */
+  /** Where Chrome actually wrote each asset — the Markdown is reconciled against this. */
   outcomes: AssetOutcome[];
 }
 
-/** Basename of the absolute path Chrome reports for a finished download. */
-function basename(path: string): string {
-  return path.split(/[\/]/).pop() ?? '';
-}
-
 /** Asks Chrome for the name it settled on, which may differ from the request:
- * the extension is corrected to match the bytes, and collisions get " (1)". */
+ * the extension is corrected to match the bytes, and collisions get " (1)".
+ * Returns the absolute local path as Chrome reports it — applyAssetOutcomes
+ * reduces it to a basename, where that is covered by tests. */
 function actualFilename(id: number): Promise<string | null> {
   return new Promise((resolve) => {
-    chrome.downloads.search({ id }, (items) => {
-      const name = items?.[0]?.filename;
-      resolve(name ? basename(name) : null);
-    });
+    chrome.downloads.search({ id }, (items) => resolve(items?.[0]?.filename || null));
   });
 }
 

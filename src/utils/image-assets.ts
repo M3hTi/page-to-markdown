@@ -144,8 +144,16 @@ export function planDownload(
 
 export interface AssetOutcome {
   asset: ImageAsset;
-  /** Basename Chrome actually wrote, or null when the download failed. */
+  /** Path Chrome reports for the saved file — absolute, and Windows-separated
+   * on Windows — or null when the download failed. */
   savedAs: string | null;
+}
+
+/** Last path segment, for either separator. Chrome hands back an OS-native
+ * absolute path, and only the filename belongs in a relative Markdown link. */
+export function assetBasename(path: string): string {
+  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  return cut === -1 ? path : path.slice(cut + 1);
 }
 
 /** A destination with spaces or parens has to be angle-bracketed to survive `![](…)`. */
@@ -171,7 +179,7 @@ export function applyAssetOutcomes(markdown: string, outcomes: AssetOutcome[]): 
 
   for (const { asset, savedAs } of outcomes) {
     const requested = `assets/${asset.filename.split('/').pop()}`;
-    const actual = savedAs === null ? asset.url : `assets/${savedAs}`;
+    const actual = savedAs === null ? asset.url : `assets/${assetBasename(savedAs)}`;
     if (actual !== requested) replacements.set(requested, markdownDestination(actual));
   }
   if (replacements.size === 0) return markdown;
