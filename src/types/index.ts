@@ -31,6 +31,9 @@ export interface Settings {
   detectCodeLanguage: boolean;
   /** Run whole-page extraction immediately when the popup opens (#21). */
   autoGenerate: boolean;
+  /** Save referenced images beside the .md on download (P2-2). Off by default:
+   * it is the extension's only outbound network activity. */
+  downloadImages: boolean;
   /** User-editable YAML frontmatter template (P2-3). */
   frontmatterTemplate: string;
 }
@@ -42,6 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
   preserveLinks: true,
   detectCodeLanguage: true,
   autoGenerate: true,
+  downloadImages: false,
   frontmatterTemplate: DEFAULT_FRONTMATTER_TEMPLATE,
 };
 

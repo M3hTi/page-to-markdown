@@ -13,9 +13,9 @@ import { resolveOpenAction } from '@/popup/open-action';
 import { consumePendingSelectionCapture } from '@/utils/pending-capture';
 import { convertCapturedSelection, convertToMarkdown } from '@/markdown/converter';
 import { validateFrontmatterTemplate } from '@/markdown/metadata';
-import { markdownFilename } from '@/utils/filename';
 import { copyText } from '@/utils/clipboard';
-import { downloadMarkdown } from '@/utils/download';
+import { downloadImageAssets, downloadMarkdown } from '@/utils/download';
+import { planDownload } from '@/utils/image-assets';
 import { siteSelectorsForUrl } from '@/utils/site-overrides';
 import type { CaptureMode, ExtractionResult, ExtractionSuccess } from '@/types';
 
@@ -166,16 +166,38 @@ export function Popup() {
     }
   }, [view]);
 
+  // With images on the export becomes a <slug>/ folder holding the .md and an
+  // assets/ directory (P2-2). preserveImages gates it: with images stripped from
+  // the output there is nothing to save.
   const handleDownload = useCallback(async () => {
     if (view.kind !== 'ready') return;
+    const plan = planDownload(
+      view.markdown,
+      view.title,
+      settings.downloadImages && settings.preserveImages,
+    );
     try {
-      await downloadMarkdown(view.markdown, markdownFilename(view.title));
-      toast.success('Markdown downloaded');
+      await downloadMarkdown(plan.markdown, plan.mdFilename);
+      if (plan.assets.length === 0) {
+        toast.success('Markdown downloaded');
+        return;
+      }
+
+      const pending = toast.loading(`Saving ${plan.assets.length} images…`);
+      const { failed } = await downloadImageAssets(plan.assets);
+      toast.dismiss(pending);
+      if (failed > 0) {
+        toast.warning(
+          `Downloaded — ${failed} of ${plan.assets.length} images could not be saved`,
+        );
+      } else {
+        toast.success(`Downloaded with ${plan.assets.length} images`);
+      }
     } catch (err) {
       console.error('Download failed', err);
       toast.error(`Download failed: ${err instanceof Error ? err.message : 'unknown error'}`);
     }
-  }, [view]);
+  }, [settings.downloadImages, settings.preserveImages, view]);
 
   const messages: Partial<Record<ViewState['kind'], string>> = {
     'no-content': 'No readable content found on this page. Try an article or documentation page instead.',

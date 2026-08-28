@@ -14,6 +14,10 @@ describe('DEFAULT_SETTINGS (#21)', () => {
     expect(DEFAULT_SETTINGS.autoGenerate).toBe(true);
   });
 
+  it('defaults downloadImages to OFF — it is the one network carve-out (P2-2)', () => {
+    expect(DEFAULT_SETTINGS.downloadImages).toBe(false);
+  });
+
   it('REGRESSION GUARD: pins the exact defaults object — the five v1 toggles unchanged', () => {
     expect(DEFAULT_SETTINGS).toEqual({
       includeMetadata: true,
@@ -22,6 +26,7 @@ describe('DEFAULT_SETTINGS (#21)', () => {
       preserveLinks: true,
       detectCodeLanguage: true,
       autoGenerate: true,
+      downloadImages: false,
       frontmatterTemplate: DEFAULT_FRONTMATTER_TEMPLATE,
     });
   });

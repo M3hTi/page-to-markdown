@@ -29,9 +29,9 @@ function render(ui: ReactElement): void {
 const switches = () => Array.from(container.querySelectorAll('button[role="switch"]'));
 
 describe('SettingsPanel — toggles (#21)', () => {
-  it('renders the six toggles including Auto-generate on Open', () => {
+  it('renders the seven toggles including Auto-generate on Open', () => {
     render(<SettingsPanel settings={DEFAULT_SETTINGS} onChange={() => {}} />);
-    expect(switches()).toHaveLength(6);
+    expect(switches()).toHaveLength(7);
     expect(container.textContent).toContain('Auto-generate on Open');
   });
 
@@ -45,6 +45,7 @@ describe('SettingsPanel — toggles (#21)', () => {
       'Preserve Links',
       'Detect Code Language',
       'Auto-generate on Open',
+      'Download Images',
     ]);
   });
 
@@ -57,5 +58,34 @@ describe('SettingsPanel — toggles (#21)', () => {
       autoSwitch!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(onChange).toHaveBeenCalledWith('autoGenerate', false);
+  });
+});
+
+describe('SettingsPanel — Download Images depends on Preserve Images (P2-2)', () => {
+  const downloadSwitch = () =>
+    container.querySelector<HTMLButtonElement>('button#downloadImages');
+
+  it('is enabled while Preserve Images is on', () => {
+    render(<SettingsPanel settings={DEFAULT_SETTINGS} onChange={() => {}} />);
+    expect(downloadSwitch()!.disabled).toBe(false);
+  });
+
+  it('is disabled when Preserve Images is off — there would be no images to save', () => {
+    render(
+      <SettingsPanel
+        settings={{ ...DEFAULT_SETTINGS, preserveImages: false }}
+        onChange={() => {}}
+      />,
+    );
+    expect(downloadSwitch()!.disabled).toBe(true);
+  });
+
+  it('dispatches onChange with the downloadImages key when clicked', () => {
+    const onChange = vi.fn();
+    render(<SettingsPanel settings={DEFAULT_SETTINGS} onChange={onChange} />);
+    act(() => {
+      downloadSwitch()!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenCalledWith('downloadImages', true);
   });
 });

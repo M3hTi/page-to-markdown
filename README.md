@@ -1,6 +1,6 @@
 # Page to Markdown
 
-A Chrome extension (Manifest V3) that converts the active webpage into clean, readable Markdown — **entirely locally, with no network calls**.
+A Chrome extension (Manifest V3) that converts the active webpage into clean, readable Markdown — **entirely locally**. The only outbound request it can ever make is the optional, off-by-default image download described under [Privacy](#privacy).
 
 ## Features
 
@@ -11,12 +11,13 @@ A Chrome extension (Manifest V3) that converts the active webpage into clean, re
 - **Code blocks with language detection** — explicit class hints (`language-js`, `lang-python`, `hljs-typescript`) are used first; otherwise highlight.js auto-detects across a restricted 19-language subset, falling back to an untagged fence on low confidence.
 - **Markdown / Preview tabs** — raw Markdown in a read-only textarea, plus a rendered preview (react-markdown + remark-gfm + rehype-highlight).
 - **Copy & Download** — copy to clipboard or download as a `.md` file named from the slugified page title (e.g. `understanding-javascript-closures.md`).
-- **Six toggles** (persisted via `chrome.storage.sync`, all on by default):
+- **Seven toggles** (persisted via `chrome.storage.sync`, all on by default except **Download Images**):
   - **Include Metadata** — YAML frontmatter, rendered from the frontmatter template (title, source URL, and export date by default).
   - **Include Table of Contents** — nested, GitHub-anchor-linked outline of the headings.
   - **Preserve Images** — `![alt](absolute-url)` with lazy-load (`data-src`/`srcset`) fallback; off drops images.
   - **Preserve Links** — links with relative URLs resolved to absolute; off unwraps to plain text.
   - **Detect Code Language** — off emits untagged fences.
+  - **Download Images** — default **off**. On download, saves every image referenced in the output beside the `.md` and rewrites the links to relative paths. See [Privacy](#privacy).
   - **Auto-generate on Open** — the popup converts the page immediately on open (the toolbar's **Regenerate** re-runs it); off restores the v1 click-to-generate flow. A pending context-menu selection capture always takes precedence.
 - **Frontmatter template** — the options page carries an editable YAML block, saved as you type. Substitutes `{{title}}`, `{{url}}`, `{{date}}`, and `{{byline}}` (plain string replacement, no template engine); values are escaped for double-quoted YAML scalars. Must be `---`-fenced — an invalid template is ignored, the export falls back to the default block, and the popup says so once.
 - **Per-site extraction overrides** — an options page (right-click the icon → Options, or the "Manage per-site overrides →" link in the popup) where you map a hostname to extra CSS selectors removed before Readability runs, on top of the built-in noise stripping. Exact hostname match only; validated and quota-guarded at save time.
@@ -68,8 +69,8 @@ Placeholder icons can be regenerated with `node scripts/generate-icons.mjs`.
 |---|---|
 | `activeTab` | Grants temporary access to the tab you invoke the extension on — no host permissions needed. |
 | `scripting` | Injects the extraction script on demand with `chrome.scripting.executeScript`. |
-| `downloads` | Saves the generated `.md` file via `chrome.downloads.download`. |
-| `storage` | Persists the six settings toggles with `chrome.storage.sync`. It stores nothing but boolean preferences (plus a short-lived in-session pending-capture flag in `chrome.storage.session`). |
+| `downloads` | Saves the generated `.md` file via `chrome.downloads.download` — and, with **Download Images** on, each referenced image too. Chrome performs those requests, which is why the feature needs no host permission and never meets a CORS wall. |
+| `storage` | Persists the settings toggles with `chrome.storage.sync`. It stores nothing but boolean preferences (plus a short-lived in-session pending-capture flag in `chrome.storage.session`). |
 | `contextMenus` | Registers the single "Convert selection to Markdown" right-click item. Grants no page access. |
 | _(no permission)_ | The `options_ui` manifest entry adds a settings page for per-site overrides. Options pages require no permission of their own. |
 
@@ -113,14 +114,35 @@ Key MV3 decisions:
 | Thin result (< 200 chars) | One retry after 1 s, then a visible warning |
 | Clipboard failure | `execCommand('copy')` fallback, then an error toast suggesting manual copy |
 | Download failure | Error toast including the reason from `chrome.runtime.lastError` |
+| An image fails to download | Per-image degradation: the `.md` is saved regardless, and the toast reads "3 of 12 images could not be saved" |
 | Conversion throws | Toast: "Markdown generation failed" + console log |
 
 ## Privacy
 
-Everything runs locally in your browser. The extension makes **no network requests**, sends page content nowhere, and stores nothing except your six toggle preferences (in `chrome.storage.sync`).
+Extraction, conversion, and preview all run locally in your browser. Page content is sent nowhere, and the only things stored are your toggle preferences, your frontmatter template, and your per-site overrides (all in `chrome.storage.sync`).
+
+**The one network carve-out.** With **Download Images** on (default: off), pressing **Download** makes Chrome request each image URL that already appears in the converted output, so the files can be saved into `assets/`. Specifically:
+
+- It happens **only** on an explicit Download press — never on page load, popup open, or conversion.
+- The requests go **only** to image URLs already present on the page you converted. No other host is contacted, nothing is uploaded, and no analytics or telemetry exist anywhere in this extension.
+- Chrome issues the requests through its own downloads stack, so no host permission is involved.
+- Turn the toggle off and the extension makes no network requests at all.
+
+The download layout with the toggle on:
+
+```
+Downloads/
+  understanding-closures/
+    understanding-closures.md      ![Hero](assets/01-hero.jpg)
+    assets/
+      01-hero.jpg
+```
+
+The whole folder can be moved into an Obsidian vault as a unit and the images still resolve.
 
 ## Limitations
 
+- The image-download summary toast is rendered by the popup, so closing the popup mid-save loses the summary — Chrome still finishes every download. Images still in flight after 15 s are counted as neither saved nor failed.
 - Readability targets article-like pages; web apps, dashboards, and image-heavy pages may yield little or no content.
 - Tables with `rowspan`/`colspan` or nested tables are downgraded to plain-text lines (GFM cannot express them).
 - Language auto-detection is heuristic; ambiguous snippets are left untagged by design (relevance < 5).
