@@ -13,6 +13,11 @@ import { defineManifest } from '@crxjs/vite-plugin';
 // each referenced image itself, which is why saving them alongside the .md
 // needs no host permission and hits no CORS wall. Off by default — it is the
 // extension's only outbound network activity.
+// "tabs" (P3-1) is install-time and grants only the URL/title of open tabs, so
+// the batch page can list them. Scripting a NON-active tab additionally needs a
+// host grant, which is optional_host_permissions and requested at runtime on
+// the first batch export. Declining it disables batch export only — the
+// single-tab flow runs on activeTab and never touches this grant.
 export default defineManifest({
   manifest_version: 3,
   name: 'Page to Markdown',
@@ -54,5 +59,6 @@ export default defineManifest({
       description: 'Open the Page to Markdown popup',
     },
   },
-  permissions: ['activeTab', 'scripting', 'downloads', 'storage', 'contextMenus'],
+  permissions: ['activeTab', 'scripting', 'downloads', 'storage', 'contextMenus', 'tabs'],
+  optional_host_permissions: ['<all_urls>'],
 });

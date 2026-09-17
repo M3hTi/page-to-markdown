@@ -15,5 +15,10 @@ export default defineConfig({
     // The content extraction script is built by a second pass
     // (vite.content.config.ts) into dist/content/, so don't wipe it.
     emptyOutDir: true,
+    rollupOptions: {
+      // crxjs only discovers pages the manifest names. The batch page (P3-1)
+      // is opened with chrome.tabs.create, so declare it as an entry here.
+      input: { batch: resolve(__dirname, 'src/batch/index.html') },
+    },
   },
 });

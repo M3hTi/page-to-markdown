@@ -11,6 +11,7 @@ import manifest from '../../manifest.config';
 
 type ManifestShape = {
   permissions?: string[];
+  optional_host_permissions?: string[];
   background?: { service_worker?: string; type?: string };
   commands?: Record<
     string,
@@ -22,9 +23,9 @@ type ManifestShape = {
 const m = manifest as unknown as ManifestShape;
 
 describe('manifest surface (#19)', () => {
-  it('declares exactly the v1 permissions plus contextMenus', () => {
+  it('declares exactly the v1 permissions plus contextMenus and tabs', () => {
     expect(m.permissions?.slice().sort()).toEqual(
-      ['activeTab', 'contextMenus', 'downloads', 'scripting', 'storage'].sort(),
+      ['activeTab', 'contextMenus', 'downloads', 'scripting', 'storage', 'tabs'].sort(),
     );
   });
 
@@ -44,12 +45,20 @@ describe('manifest surface (#19)', () => {
 
   it('declares the options page as a full tab, with no new permission (P2-1)', () => {
     expect(m.options_ui).toEqual({ page: 'src/options/index.html', open_in_tab: true });
-    expect(m.permissions?.slice().sort()).toEqual(
-      ['activeTab', 'contextMenus', 'downloads', 'scripting', 'storage'].sort(),
-    );
   });
 
-  it('REGRESSION GUARD: never declares content_scripts or host_permissions', () => {
+  it('keeps the batch host grant optional and requested at runtime (P3-1)', () => {
+    // "tabs" is install-time and only exposes URL/title for the batch list.
+    // Scripting a non-active tab needs a host grant, and it stays OPTIONAL so
+    // declining it disables batch export alone — the single-tab flow runs on
+    // activeTab and never asks for this.
+    expect(m.permissions).toContain('tabs');
+    expect(m.optional_host_permissions).toEqual(['<all_urls>']);
+  });
+
+  it('REGRESSION GUARD: never declares content_scripts or required host_permissions', () => {
+    // optional_host_permissions (P3-1) is deliberately not this: it grants
+    // nothing until the user accepts it at runtime.
     expect(manifest).not.toHaveProperty('content_scripts');
     expect(manifest).not.toHaveProperty('host_permissions');
   });
