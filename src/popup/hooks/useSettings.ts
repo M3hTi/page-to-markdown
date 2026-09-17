@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DEFAULT_SETTINGS, type Settings } from '@/types';
+import { withObsidianPreset } from '@/utils/obsidian';
 
 const STORAGE_KEY = 'page-to-markdown-settings';
 
@@ -34,5 +35,8 @@ export function useSettings() {
     });
   }, []);
 
-  return { settings, updateSetting, loaded };
+  // Resolved here so every consumer — popup, batch page — sees the Obsidian
+  // preset applied without knowing it exists (P3-2). Writes stay raw, so
+  // switching the preset off restores what the user had chosen.
+  return { settings: withObsidianPreset(settings), updateSetting, loaded };
 }

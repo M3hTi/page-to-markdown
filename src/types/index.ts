@@ -36,6 +36,9 @@ export interface Settings {
   downloadImages: boolean;
   /** User-editable YAML frontmatter template (P2-3). */
   frontmatterTemplate: string;
+  /** Pin the export to Obsidian conventions (P3-2). Overrides the knobs in
+   *  OBSIDIAN_PRESET without overwriting what the user stored. */
+  obsidianPreset: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -47,6 +50,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoGenerate: true,
   downloadImages: false,
   frontmatterTemplate: DEFAULT_FRONTMATTER_TEMPLATE,
+  obsidianPreset: false,
 };
 
 /** Per-site extraction overrides (P2-1): hostname -> extra CSS selectors

@@ -1,5 +1,6 @@
 import { Label } from '@/popup/components/ui/label';
 import { Switch } from '@/popup/components/ui/switch';
+import { OBSIDIAN_PRESET_KEYS } from '@/utils/obsidian';
 import type { Settings } from '@/types';
 
 /** Only the toggles belong here; frontmatterTemplate (P2-3) lives in Options. */
@@ -19,7 +20,14 @@ const ROWS: Array<{ key: ToggleKey; label: string; hint: string; requires?: Togg
     hint: 'On download, also save the images into an assets/ folder beside the .md — the only time this extension touches the network',
     requires: 'preserveImages',
   },
+  {
+    key: 'obsidianPreset',
+    label: 'Obsidian Preset',
+    hint: 'Pin metadata, images and the assets/ folder layout to Obsidian conventions',
+  },
 ];
+
+const PINNED = new Set<string>(OBSIDIAN_PRESET_KEYS);
 
 interface SettingsPanelProps {
   settings: Settings;
@@ -30,12 +38,17 @@ export function SettingsPanel({ settings, onChange }: SettingsPanelProps) {
   return (
     <div className="space-y-3">
       {ROWS.map(({ key, label, hint, requires }) => {
-        const disabled = requires !== undefined && !settings[requires];
+        // The preset pins some rows to the value the export will actually use
+        // (P3-2) — a switch the export ignores would just be a lie. Note that
+        // `settings` arrives already resolved, so a pinned row renders its
+        // forced value, not the stored one.
+        const pinned = settings.obsidianPreset && PINNED.has(key);
+        const disabled = pinned || (requires !== undefined && !settings[requires]);
         return (
           <div key={key} className="flex items-center justify-between gap-3">
             <Label
               htmlFor={key}
-              title={hint}
+              title={pinned ? `${hint} — pinned by the Obsidian preset` : hint}
               className={disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}
             >
               {label}
