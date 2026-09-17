@@ -275,13 +275,26 @@ export function Popup() {
             </CardHeader>
             <CardContent>
               {loaded && <SettingsPanel settings={settings} onChange={handleSettingChange} />}
-              <button
-                type="button"
-                onClick={() => chrome.runtime.openOptionsPage()}
-                className="mt-3 text-xs text-primary underline-offset-2 hover:underline"
-              >
-                Manage per-site overrides →
-              </button>
+              <div className="mt-3 flex flex-col items-start gap-1">
+                <button
+                  type="button"
+                  onClick={() => chrome.runtime.openOptionsPage()}
+                  className="text-xs text-primary underline-offset-2 hover:underline"
+                >
+                  Manage per-site overrides →
+                </button>
+                {/* Opened as a real tab, not in here: the popup closes on any
+                    focus loss, which would abandon a batch mid-run. */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    chrome.tabs.create({ url: chrome.runtime.getURL('src/batch/index.html') })
+                  }
+                  className="text-xs text-primary underline-offset-2 hover:underline"
+                >
+                  Export open tabs →
+                </button>
+              </div>
             </CardContent>
           </Card>
         </>
