@@ -11,7 +11,7 @@ A Chrome extension (Manifest V3) that converts the active webpage into clean, re
 - **Code blocks with language detection** — explicit class hints (`language-js`, `lang-python`, `hljs-typescript`) are used first; otherwise highlight.js auto-detects across a restricted 19-language subset, falling back to an untagged fence on low confidence.
 - **Markdown / Preview tabs** — raw Markdown in a read-only textarea, plus a rendered preview (react-markdown + remark-gfm + rehype-highlight).
 - **Copy & Download** — copy to clipboard or download as a `.md` file named from the slugified page title (e.g. `understanding-javascript-closures.md`).
-- **Seven toggles** (persisted via `chrome.storage.sync`, all on by default except **Download Images**):
+- **Eight toggles** (persisted via `chrome.storage.sync`, all on by default except **Download Images** and **Obsidian Preset**):
   - **Include Metadata** — YAML frontmatter, rendered from the frontmatter template (title, source URL, and export date by default).
   - **Include Table of Contents** — nested, GitHub-anchor-linked outline of the headings.
   - **Preserve Images** — `![alt](absolute-url)` with lazy-load (`data-src`/`srcset`) fallback; off drops images.
@@ -19,6 +19,7 @@ A Chrome extension (Manifest V3) that converts the active webpage into clean, re
   - **Detect Code Language** — off emits untagged fences.
   - **Download Images** — default **off**. On download, saves every image referenced in the output beside the `.md` and rewrites the links to relative paths. See [Privacy](#privacy).
   - **Auto-generate on Open** — the popup converts the page immediately on open (the toolbar's **Regenerate** re-runs it); off restores the v1 click-to-generate flow. A pending context-menu selection capture always takes precedence.
+  - **Obsidian Preset** — default **off**. Pins Include Metadata, Preserve Images and Download Images on, for the `<slug>/<slug>.md` + `<slug>/assets/` layout a vault can swallow whole. Pinned switches show their forced value and stop responding; your stored choices are untouched, so switching the preset off restores them. Callouts already emit as GitHub alerts, which Obsidian renders natively, and filenames are wikilink-safe for every export, so there is nothing else to flip. No vault detection, no `obsidian://` URIs.
 - **Frontmatter template** — the options page carries an editable YAML block, saved as you type. Substitutes `{{title}}`, `{{url}}`, `{{date}}`, and `{{byline}}` (plain string replacement, no template engine); values are escaped for double-quoted YAML scalars. Must be `---`-fenced — an invalid template is ignored, the export falls back to the default block, and the popup says so once.
 - **Per-site extraction overrides** — an options page (right-click the icon → Options, or the "Manage per-site overrides →" link in the popup) where you map a hostname to extra CSS selectors removed before Readability runs, on top of the built-in noise stripping. Exact hostname match only; validated and quota-guarded at save time.
 - **Batch export** — a dedicated page (popup → "Export open tabs →") listing the http(s) tabs in the current window with checkboxes. Tabs convert one at a time, each reporting its own status, and a tab that fails or has no readable content is skipped rather than aborting the batch. Output is either one `.md` per tab or a single file whose sections are split by a rule (frontmatter omitted there — YAML only means anything at the top of a file). Images are never downloaded in a batch, whatever the per-page toggle says.
@@ -72,11 +73,14 @@ Placeholder icons can be regenerated with `node scripts/generate-icons.mjs`.
 | `activeTab` | Grants temporary access to the tab you invoke the extension on — no host permissions needed. |
 | `scripting` | Injects the extraction script on demand with `chrome.scripting.executeScript`. |
 | `downloads` | Saves the generated `.md` file via `chrome.downloads.download` — and, with **Download Images** on, each referenced image too. Chrome performs those requests, which is why the feature needs no host permission and never meets a CORS wall. |
-| `storage` | Persists the settings toggles with `chrome.storage.sync`. It stores nothing but boolean preferences (plus a short-lived in-session pending-capture flag in `chrome.storage.session`). |
+| `storage` | Persists your settings with `chrome.storage.sync`: the toggles, the frontmatter template, and the per-site override map (plus a short-lived in-session pending-capture flag in `chrome.storage.session`). Nothing else is stored, and nothing leaves your browser. |
 | `contextMenus` | Registers the single "Convert selection to Markdown" right-click item. Grants no page access. |
+| `tabs` | Lists the URL and title of your open tabs so the batch export page can show them. It grants no access to their _contents_. |
 | _(no permission)_ | The `options_ui` manifest entry adds a settings page for per-site overrides. Options pages require no permission of their own. |
 
-There are **no host permissions**. A background service worker exists solely because context-menu registration requires one — it registers the menu item and relays clicks to the popup; it holds no state and does nothing else.
+There are **no required host permissions**. Batch export declares `<all_urls>` as an _optional_ host permission, because `activeTab` only ever covers the tab you invoked the extension on and a background tab cannot be scripted without one. It is requested the first time you run a batch export, never at install; decline it and batch export stays disabled while every single-tab flow carries on unaffected.
+
+A background service worker exists solely because context-menu registration requires one — it registers the menu item and relays clicks to the popup; it holds no state and does nothing else.
 
 ## Architecture
 
