@@ -29,9 +29,9 @@ function render(ui: ReactElement): void {
 const switches = () => Array.from(container.querySelectorAll('button[role="switch"]'));
 
 describe('SettingsPanel — toggles (#21)', () => {
-  it('renders the seven toggles including Auto-generate on Open', () => {
+  it('renders the eight toggles including Auto-generate on Open', () => {
     render(<SettingsPanel settings={DEFAULT_SETTINGS} onChange={() => {}} />);
-    expect(switches()).toHaveLength(7);
+    expect(switches()).toHaveLength(8);
     expect(container.textContent).toContain('Auto-generate on Open');
   });
 
@@ -46,6 +46,7 @@ describe('SettingsPanel — toggles (#21)', () => {
       'Detect Code Language',
       'Auto-generate on Open',
       'Download Images',
+      'Obsidian Preset',
     ]);
   });
 
@@ -58,6 +59,54 @@ describe('SettingsPanel — toggles (#21)', () => {
       autoSwitch!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(onChange).toHaveBeenCalledWith('autoGenerate', false);
+  });
+});
+
+describe('SettingsPanel — Obsidian preset pins the knobs it controls (P3-2)', () => {
+  // `settings` arrives already resolved by withObsidianPreset, so a pinned row
+  // renders the forced value; the panel's job is to stop offering a switch the
+  // export would ignore.
+  const resolved = {
+    ...DEFAULT_SETTINGS,
+    obsidianPreset: true,
+    includeMetadata: true,
+    preserveImages: true,
+    downloadImages: true,
+  };
+
+  it('disables the pinned switches while the preset is on', () => {
+    render(<SettingsPanel settings={resolved} onChange={() => {}} />);
+    for (const id of ['includeMetadata', 'preserveImages', 'downloadImages']) {
+      expect(container.querySelector<HTMLButtonElement>(`button#${id}`)!.disabled).toBe(true);
+    }
+  });
+
+  it('leaves the knobs the preset does not claim editable', () => {
+    render(<SettingsPanel settings={resolved} onChange={() => {}} />);
+    for (const id of ['includeToc', 'preserveLinks', 'detectCodeLanguage', 'autoGenerate']) {
+      expect(container.querySelector<HTMLButtonElement>(`button#${id}`)!.disabled).toBe(false);
+    }
+    expect(
+      container.querySelector<HTMLButtonElement>('button#obsidianPreset')!.disabled,
+    ).toBe(false);
+  });
+
+  it('leaves every switch editable while the preset is off', () => {
+    render(<SettingsPanel settings={DEFAULT_SETTINGS} onChange={() => {}} />);
+    for (const id of ['includeMetadata', 'preserveImages']) {
+      expect(container.querySelector<HTMLButtonElement>(`button#${id}`)!.disabled).toBe(false);
+    }
+  });
+
+  it('dispatches onChange with the obsidianPreset key when clicked', () => {
+    const onChange = vi.fn();
+    render(<SettingsPanel settings={DEFAULT_SETTINGS} onChange={onChange} />);
+    act(() => {
+      container
+        .querySelector('button#obsidianPreset')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenCalledWith('obsidianPreset', true);
   });
 });
 
