@@ -6,6 +6,10 @@ import { DEFAULT_FRONTMATTER_TEMPLATE } from '@/markdown/metadata';
 // changed default silently changes behavior for every existing user.
 
 describe('DEFAULT_SETTINGS (#21)', () => {
+  it('defaults the Obsidian preset to off (P3-2)', () => {
+    expect(DEFAULT_SETTINGS.obsidianPreset).toBe(false);
+  });
+
   it('defaults the frontmatter template to the pre-P2-3 block (P2-3)', () => {
     expect(DEFAULT_SETTINGS.frontmatterTemplate).toBe(DEFAULT_FRONTMATTER_TEMPLATE);
   });
@@ -28,6 +32,7 @@ describe('DEFAULT_SETTINGS (#21)', () => {
       autoGenerate: true,
       downloadImages: false,
       frontmatterTemplate: DEFAULT_FRONTMATTER_TEMPLATE,
+      obsidianPreset: false,
     });
   });
 });
