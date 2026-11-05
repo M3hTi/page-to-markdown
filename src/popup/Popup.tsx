@@ -17,7 +17,7 @@ import { copyText } from '@/utils/clipboard';
 import { downloadImageAssets, downloadMarkdown } from '@/utils/download';
 import { applyAssetOutcomes, planDownload } from '@/utils/image-assets';
 import { siteSelectorsForUrl } from '@/utils/site-overrides';
-import type { CaptureMode, ExtractionResult, ExtractionSuccess } from '@/types';
+import type { CaptureMode, ExtractionResult, ExtractionSuccess, Settings } from '@/types';
 
 type ViewState =
   | { kind: 'idle' }
@@ -34,6 +34,8 @@ export function Popup() {
   const [payload, setPayload] = useState<ExtractionSuccess | null>(null);
   const [captureMode, setCaptureMode] = useState<CaptureMode>('whole-page');
   const [selectionPresent, setSelectionPresent] = useState(false);
+  /** The settings the current output was converted with (see the re-render effect). */
+  const renderedWith = useRef<Settings | null>(null);
 
   // Probe the page's selection on open to decide which affordance to offer.
   useEffect(() => {
@@ -70,6 +72,7 @@ export function Popup() {
 
     try {
       const markdown = convertToMarkdown(outcome.payload, settings);
+      renderedWith.current = settings;
       setPayload(outcome.payload);
       setCaptureMode('whole-page');
       setView({ kind: 'ready', markdown, title: outcome.payload.title, thin: outcome.thin });
@@ -101,6 +104,7 @@ export function Popup() {
         setView({ kind: 'selection-empty' });
         return;
       }
+      renderedWith.current = settings;
       setPayload(outcome.payload);
       setCaptureMode('selection');
       setView({ kind: 'ready', markdown: outcome.markdown, title: outcome.payload.title, thin: false });
@@ -135,25 +139,24 @@ export function Popup() {
       .catch(() => {});
   }, [tab?.id, restricted, loaded, settings.autoGenerate, convertSelection, generate]);
 
-  const handleSettingChange = useCallback(
-    <K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) => {
-      updateSetting(key, value);
-      // Re-render existing output with the new settings without re-injecting,
-      // honoring the capture mode the current output came from.
-      if (payload && view.kind === 'ready') {
-        try {
-          const markdown = convertToMarkdown(payload, { ...settings, [key]: value }, undefined, {
-            prependTitleHeading: captureMode !== 'selection',
-          });
-          setView({ ...view, markdown });
-        } catch (err) {
-          console.error('Markdown generation failed', err);
-          toast.error('Markdown generation failed');
-        }
-      }
-    },
-    [captureMode, payload, settings, updateSetting, view],
-  );
+  // Re-render existing output whenever the settings change, without
+  // re-injecting, honoring the capture mode the output came from. `settings`
+  // arrives with the Obsidian preset already resolved, so a toggle can never
+  // be rendered against a half-applied preset. renderedWith skips the pass a
+  // fresh conversion just did with these same settings.
+  useEffect(() => {
+    if (!payload || renderedWith.current === settings) return;
+    renderedWith.current = settings;
+    try {
+      const markdown = convertToMarkdown(payload, settings, undefined, {
+        prependTitleHeading: captureMode !== 'selection',
+      });
+      setView((current) => (current.kind === 'ready' ? { ...current, markdown } : current));
+    } catch (err) {
+      console.error('Markdown generation failed', err);
+      toast.error('Markdown generation failed');
+    }
+  }, [captureMode, payload, settings]);
 
   const handleCopy = useCallback(async () => {
     if (view.kind !== 'ready') return;
@@ -274,7 +277,7 @@ export function Popup() {
               <CardTitle>Settings</CardTitle>
             </CardHeader>
             <CardContent>
-              {loaded && <SettingsPanel settings={settings} onChange={handleSettingChange} />}
+              {loaded && <SettingsPanel settings={settings} onChange={updateSetting} />}
               <div className="mt-3 flex flex-col items-start gap-1">
                 <button
                   type="button"

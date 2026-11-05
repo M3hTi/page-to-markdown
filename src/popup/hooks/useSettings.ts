@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_SETTINGS, type Settings } from '@/types';
 import { withObsidianPreset } from '@/utils/obsidian';
 
@@ -37,6 +37,8 @@ export function useSettings() {
 
   // Resolved here so every consumer — popup, batch page — sees the Obsidian
   // preset applied without knowing it exists (P3-2). Writes stay raw, so
-  // switching the preset off restores what the user had chosen.
-  return { settings: withObsidianPreset(settings), updateSetting, loaded };
+  // switching the preset off restores what the user had chosen. Memoized so
+  // the identity only changes with the settings (the popup re-renders on it).
+  const resolved = useMemo(() => withObsidianPreset(settings), [settings]);
+  return { settings: resolved, updateSetting, loaded };
 }
