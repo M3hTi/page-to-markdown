@@ -9,7 +9,7 @@ A Chrome extension (Manifest V3) that converts the active webpage into clean, re
 - **Keyboard shortcut** — `Ctrl+Shift+Y` (`Cmd+Shift+Y` on macOS) opens the popup. Rebindable at `chrome://extensions/shortcuts`.
 - **Noise stripping** — navs, sidebars, footers, cookie banners, newsletter forms, and ad containers are removed before parsing.
 - **Code blocks with language detection** — explicit class hints (`language-js`, `lang-python`, `hljs-typescript`) are used first; otherwise highlight.js auto-detects across a restricted 19-language subset, falling back to an untagged fence on low confidence.
-- **Markdown / Preview tabs** — raw Markdown in a read-only textarea, plus a rendered preview (react-markdown + remark-gfm + rehype-highlight).
+- **Markdown / Preview tabs** — raw Markdown in a read-only textarea, plus a rendered preview (react-markdown + remark-gfm + rehype-highlight). The preview never loads images: each one shows as a placeholder with its alt text and a "not loaded in preview" note. The Markdown keeps the real image links.
 - **Copy & Download** — copy to clipboard or download as a `.md` file named from the slugified page title (e.g. `understanding-javascript-closures.md`).
 - **Eight toggles** (persisted via `chrome.storage.sync`, all on by default except **Download Images** and **Obsidian Preset**):
   - **Include Metadata** — YAML frontmatter, rendered from the frontmatter template (title, source URL, and export date by default).
@@ -126,6 +126,8 @@ Key MV3 decisions:
 ## Privacy
 
 Extraction, conversion, and preview all run locally in your browser. Page content is sent nowhere, and the only things stored are your toggle preferences, your frontmatter template, and your per-site overrides (all in `chrome.storage.sync`).
+
+The preview does not load images, so opening it contacts no server. Images appear as alt-text placeholders. As a backstop, the extension pages carry a content security policy of `img-src 'self' data: blob:`, so even a stray remote `<img>` would be blocked rather than fetched.
 
 **The one network carve-out.** With **Download Images** on (default: off), pressing **Download** makes Chrome request each image URL that already appears in the converted output, so the files can be saved into `assets/`. Specifically:
 
