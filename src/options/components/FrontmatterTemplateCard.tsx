@@ -8,6 +8,7 @@ interface FrontmatterTemplateCardProps {
   template: string;
   error: string | null;
   onChange: (value: string) => void;
+  onBlur?: () => void;
 }
 
 /**
@@ -19,6 +20,7 @@ export function FrontmatterTemplateCard({
   template,
   error,
   onChange,
+  onBlur,
 }: FrontmatterTemplateCardProps) {
   return (
     <Card>
@@ -26,6 +28,7 @@ export function FrontmatterTemplateCard({
         <Textarea
           value={template}
           onChange={(e) => onChange(e.target.value)}
+          onBlur={onBlur}
           rows={6}
           spellCheck={false}
           className="font-mono"

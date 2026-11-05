@@ -111,6 +111,10 @@ describe('OptionsApp — frontmatter template (P2-3)', () => {
     expect(templateBox().value).toBe(DEFAULT_FRONTMATTER_TEMPLATE);
 
     type(templateBox(), '---\nauthor: "{{byline}}"\n---');
+    // Saves are debounced (must-fix #3); leaving the box flushes at once.
+    await act(async () => {
+      templateBox().dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    });
 
     expect(syncSet).toHaveBeenCalledWith({
       'page-to-markdown-settings': expect.objectContaining({
