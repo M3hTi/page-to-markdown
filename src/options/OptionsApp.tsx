@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/popup/components/ui/button';
@@ -13,6 +13,8 @@ import {
   type OverrideCardInput,
 } from '@/options/site-overrides-logic';
 import type { SiteOverrides } from '@/types';
+
+const TEMPLATE_SAVE_DELAY_MS = 500;
 
 interface OptionsAppProps {
   /** Injected in tests; defaults to the real chrome.storage.sync readers/writers. */
@@ -32,6 +34,45 @@ export function OptionsApp({
   const [errors, setErrors] = useState<Map<string, string[]>>(new Map());
   const [quotaError, setQuotaError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+
+  // The template autosaves, but chrome.storage.sync allows only 120 writes a
+  // minute, so a burst of typing is one write ~500 ms after the last key.
+  // Blur, pagehide and unmount flush at once, so closing the tab loses nothing.
+  const [templateDraft, setTemplateDraft] = useState<string | null>(null);
+  const [templateSaveError, setTemplateSaveError] = useState<string | null>(null);
+  const pendingTemplate = useRef<string | null>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>();
+  const template = templateDraft ?? settings.frontmatterTemplate;
+
+  const flushTemplate = useCallback(() => {
+    clearTimeout(saveTimer.current);
+    const value = pendingTemplate.current;
+    if (value === null) return;
+    pendingTemplate.current = null;
+    void updateSetting('frontmatterTemplate', value).then((error) => {
+      // A failed write stays pending, so the next blur/pagehide retries it.
+      if (error && pendingTemplate.current === null) pendingTemplate.current = value;
+      setTemplateSaveError(error);
+    });
+  }, [updateSetting]);
+
+  const editTemplate = useCallback(
+    (value: string) => {
+      pendingTemplate.current = value;
+      setTemplateDraft(value);
+      clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(flushTemplate, TEMPLATE_SAVE_DELAY_MS);
+    },
+    [flushTemplate],
+  );
+
+  useEffect(() => {
+    window.addEventListener('pagehide', flushTemplate);
+    return () => {
+      window.removeEventListener('pagehide', flushTemplate);
+      flushTemplate();
+    };
+  }, [flushTemplate]);
 
   useEffect(() => {
     loadOverrides()
@@ -123,14 +164,22 @@ export function OptionsApp({
           <h2 className="text-base font-semibold">Frontmatter template</h2>
           <p className="text-sm text-muted-foreground">
             The YAML block prepended to each export, when &ldquo;Include metadata&rdquo; is on.
-            Saved as you type; an invalid template falls back to the default.
+            Saved automatically a moment after you stop typing; an invalid template falls back to
+            the default.
           </p>
         </header>
         <FrontmatterTemplateCard
-          template={settings.frontmatterTemplate}
-          error={validateFrontmatterTemplate(settings.frontmatterTemplate)}
-          onChange={(value) => updateSetting('frontmatterTemplate', value)}
+          template={template}
+          error={validateFrontmatterTemplate(template)}
+          onChange={editTemplate}
+          onBlur={flushTemplate}
         />
+        {templateSaveError && (
+          <p role="alert" className="text-xs text-destructive">
+            Couldn&apos;t save the template: {templateSaveError}. Your edit is kept here; change it
+            or click outside the box to try again.
+          </p>
+        )}
       </section>
     </main>
   );
