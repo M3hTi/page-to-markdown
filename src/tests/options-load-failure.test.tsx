@@ -10,7 +10,10 @@ let root: Root;
 
 beforeEach(() => {
   vi.stubGlobal('chrome', {
-    storage: { sync: { QUOTA_BYTES_PER_ITEM: 8192, get: async () => ({}), set: vi.fn(async () => {}) } },
+    storage: {
+      sync: { QUOTA_BYTES_PER_ITEM: 8192, get: async () => ({}), set: vi.fn(async () => {}) },
+      onChanged: { addListener: () => {}, removeListener: () => {} },
+    },
   });
   vi.spyOn(console, 'error').mockImplementation(() => {});
   container = document.createElement('div');

@@ -21,6 +21,7 @@ function stubChromeSync(stored: Record<string, unknown> = {}) {
   vi.stubGlobal('chrome', {
     storage: {
       sync: { QUOTA_BYTES_PER_ITEM: 8192, get: async () => stored, set: syncSet },
+      onChanged: { addListener: () => {}, removeListener: () => {} },
     },
   });
 }
