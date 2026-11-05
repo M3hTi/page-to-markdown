@@ -6,7 +6,12 @@ import { CaptureActions } from '@/popup/components/CaptureActions';
 import { MarkdownTabs } from '@/popup/components/MarkdownTabs';
 import { SettingsPanel } from '@/popup/components/SettingsPanel';
 import { Toolbar } from '@/popup/components/Toolbar';
-import { useActiveTab, useExtraction, probeSelectionPresent } from '@/popup/hooks/useExtraction';
+import {
+  useActiveTab,
+  useExtraction,
+  probeSelectionPresent,
+  startPicker,
+} from '@/popup/hooks/useExtraction';
 import { useSettings } from '@/popup/hooks/useSettings';
 import { selectionAffordance } from '@/popup/selection-logic';
 import { resolveOpenAction } from '@/popup/open-action';
@@ -218,6 +223,19 @@ export function Popup() {
     }
   }, [settings.downloadImages, settings.preserveImages, view]);
 
+  // The picker runs in the page; close so the user sees it. The popup would
+  // close on the first click into the page anyway.
+  const pickElements = useCallback(async () => {
+    if (tab?.id === undefined) return;
+    try {
+      await startPicker(tab.id);
+      window.close();
+    } catch (err) {
+      console.error('Picker injection failed', err);
+      toast.error('Could not access page');
+    }
+  }, [tab?.id]);
+
   const messages: Partial<Record<ViewState['kind'], string>> = {
     'no-content': 'No readable content found on this page. Try an article or documentation page instead.',
     'no-selection': 'No text selected — highlight something on the page, then reopen and try again.',
@@ -291,6 +309,14 @@ export function Popup() {
             <CardContent>
               {loaded && <SettingsPanel settings={settings} onChange={updateSetting} />}
               <div className="mt-3 flex flex-col items-start gap-1">
+                <button
+                  type="button"
+                  onClick={pickElements}
+                  disabled={!tab}
+                  className="text-xs text-primary underline-offset-2 hover:underline"
+                >
+                  Pick elements to remove →
+                </button>
                 <button
                   type="button"
                   onClick={() => chrome.runtime.openOptionsPage()}
