@@ -10,6 +10,9 @@ export interface ExtractionSuccess {
   html: string;
   /** Plain-text length, used for the thin-content retry heuristic. */
   textLength: number;
+  /** Site rules extraction skipped because they would have removed most of the
+   * page (picker spec §5a). Always [] for a selection; absent counts as none. */
+  skippedSiteSelectors?: string[];
 }
 
 export interface ExtractionFailure {

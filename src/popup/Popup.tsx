@@ -34,6 +34,8 @@ export function Popup() {
   const [payload, setPayload] = useState<ExtractionSuccess | null>(null);
   const [captureMode, setCaptureMode] = useState<CaptureMode>('whole-page');
   const [selectionPresent, setSelectionPresent] = useState(false);
+  /** This site's removal rules for the current whole-page output (null: none apply). */
+  const [siteRules, setSiteRules] = useState<{ total: number; skipped: number } | null>(null);
   /** The settings the current output was converted with (see the re-render effect). */
   const renderedWith = useRef<Settings | null>(null);
 
@@ -75,6 +77,11 @@ export function Popup() {
       renderedWith.current = settings;
       setPayload(outcome.payload);
       setCaptureMode('whole-page');
+      setSiteRules(
+        siteSelectors.length > 0
+          ? { total: siteSelectors.length, skipped: outcome.payload.skippedSiteSelectors?.length ?? 0 }
+          : null,
+      );
       setView({ kind: 'ready', markdown, title: outcome.payload.title, thin: outcome.thin });
     } catch (err) {
       console.error('Markdown generation failed', err);
@@ -107,6 +114,7 @@ export function Popup() {
       renderedWith.current = settings;
       setPayload(outcome.payload);
       setCaptureMode('selection');
+      setSiteRules(null); // rules never apply to a selection
       setView({ kind: 'ready', markdown: outcome.markdown, title: outcome.payload.title, thin: false });
     } catch (err) {
       console.error('Markdown generation failed', err);
@@ -271,6 +279,7 @@ export function Popup() {
                   Very little content was extracted — the page may render dynamically.
                 </p>
               )}
+              {siteRules && <SiteRulesLine {...siteRules} />}
               <MarkdownTabs markdown={view.markdown} />
             </>
           )}
@@ -306,5 +315,32 @@ export function Popup() {
         </>
       )}
     </main>
+  );
+}
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/** "2 removal rules active on this site · 1 skipped because … · Manage" (spec §5a, §7). */
+function SiteRulesLine({ total, skipped }: { total: number; skipped: number }) {
+  const active = total - skipped;
+  return (
+    <p className="text-xs text-muted-foreground">
+      {active} removal {plural(active, 'rule', 'rules')} active on this site
+      {skipped > 0 && (
+        <span className="text-yellow-800">
+          {' · '}
+          {skipped} skipped because {plural(skipped, 'it', 'they')} would have removed most of the
+          page
+        </span>
+      )}
+      {' · '}
+      <button
+        type="button"
+        onClick={() => chrome.runtime.openOptionsPage()}
+        className="text-primary underline-offset-2 hover:underline"
+      >
+        Manage
+      </button>
+    </p>
   );
 }

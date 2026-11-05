@@ -1,6 +1,7 @@
 import { Readability } from '@mozilla/readability';
 import type { CaptureMode, ExtractionResult } from '@/types';
 import { calloutKind } from '@/markdown/callouts';
+import { MAX_REMOVED_TEXT_SHARE, removedTextShare, textLength } from '@/content/safety';
 
 // Targeted safety net for boilerplate Readability does NOT reliably strip on
 // its own — cookie/GDPR consent bars, ad slots, newsletter signup forms.
@@ -96,6 +97,7 @@ function extractSelection(): ExtractionResult {
     url: location.href,
     html: container.innerHTML,
     textLength: selection.toString().trim().length,
+    skippedSiteSelectors: [],
   };
 }
 
@@ -125,11 +127,29 @@ function extractPage(mode: CaptureMode = 'whole-page', siteSelectors: string[] =
     aside.replaceWith(section);
   }
 
-  for (const selector of [...NOISE_SELECTORS, ...siteSelectors]) {
+  for (const selector of NOISE_SELECTORS) {
     try {
       clone.querySelectorAll(selector).forEach((el) => el.remove());
     } catch {
       // An exotic selector failure must not abort extraction.
+    }
+  }
+
+  // Site rules are user-made and outlive the layout they were made for, so
+  // each is re-checked here, every time, against the text left after the
+  // built-in pass (picker spec §5a). One that would take most of the page is
+  // skipped and reported, never applied.
+  const baseline = textLength(clone.body);
+  const skippedSiteSelectors: string[] = [];
+  for (const selector of siteSelectors) {
+    if (removedTextShare(clone, selector, baseline) > MAX_REMOVED_TEXT_SHARE) {
+      skippedSiteSelectors.push(selector);
+      continue;
+    }
+    try {
+      clone.querySelectorAll(selector).forEach((el) => el.remove());
+    } catch {
+      // An invalid site selector must not abort extraction.
     }
   }
 
@@ -149,6 +169,7 @@ function extractPage(mode: CaptureMode = 'whole-page', siteSelectors: string[] =
     url: location.href,
     html: article.content,
     textLength: text.length,
+    skippedSiteSelectors,
   };
 }
 
