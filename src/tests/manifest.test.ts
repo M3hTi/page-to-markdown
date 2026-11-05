@@ -18,6 +18,7 @@ type ManifestShape = {
     { suggested_key?: { default?: string; mac?: string }; description?: string }
   >;
   options_ui?: { page?: string; open_in_tab?: boolean };
+  content_security_policy?: { extension_pages?: string };
 };
 
 const m = manifest as unknown as ManifestShape;
@@ -61,5 +62,20 @@ describe('manifest surface (#19)', () => {
     // nothing until the user accepts it at runtime.
     expect(manifest).not.toHaveProperty('content_scripts');
     expect(manifest).not.toHaveProperty('host_permissions');
+  });
+
+  it('extension-page CSP blocks remote images but leaves network APIs alone (privacy backstop)', () => {
+    const csp = m.content_security_policy?.extension_pages ?? '';
+    const directive = (name: string) =>
+      csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `));
+    // The preview never renders a remote <img>; this catches any regression.
+    expect(directive('img-src')).toBe("img-src 'self' data: blob:");
+    // MV3's mandatory floor, restated because setting the key replaces the default.
+    expect(directive('script-src')).toBe("script-src 'self'");
+    expect(directive('object-src')).toBe("object-src 'self'");
+    // No default-src or connect-src: the P2-2 image download goes through
+    // chrome.downloads (not fetch), and nothing else may be narrowed by this.
+    expect(directive('default-src')).toBeUndefined();
+    expect(directive('connect-src')).toBeUndefined();
   });
 });

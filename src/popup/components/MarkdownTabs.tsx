@@ -1,4 +1,4 @@
-import { Code, Eye } from 'lucide-react';
+import { Code, Eye, ImageOff } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
@@ -6,6 +6,17 @@ import { AlertBlockquote } from '@/popup/components/AlertBlockquote';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/popup/components/ui/tabs';
 import { ScrollArea } from '@/popup/components/ui/scroll-area';
 import { Textarea } from '@/popup/components/ui/textarea';
+
+/** The preview never fetches images: a remote <img> would be a network request
+ * the privacy promise rules out. The Markdown itself keeps the real link. */
+function ImagePlaceholder({ alt }: { alt?: string }) {
+  return (
+    <span className="my-1 inline-flex items-center gap-1.5 rounded border border-dashed px-2 py-1 text-xs text-muted-foreground">
+      <ImageOff className="size-3.5 shrink-0" aria-hidden />
+      {alt || 'Image'} — not loaded in preview
+    </span>
+  );
+}
 
 interface MarkdownTabsProps {
   markdown: string;
@@ -42,6 +53,7 @@ export function MarkdownTabs({ markdown }: MarkdownTabsProps) {
               rehypePlugins={[rehypeHighlight]}
               components={{
                 blockquote: AlertBlockquote,
+                img: ImagePlaceholder,
                 // A same-window link would navigate the popup and lose the output.
                 a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
               }}
