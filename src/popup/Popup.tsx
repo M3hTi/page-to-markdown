@@ -190,13 +190,16 @@ export function Popup() {
       // the real names have to be known before the .md that links to them is
       // written. A failed image gets its absolute URL back.
       const pending = toast.loading(`Saving ${plan.assets.length} images…`);
-      const { failed, outcomes } = await downloadImageAssets(plan.assets);
+      const { failed, misplaced, outcomes } = await downloadImageAssets(plan.assets);
       await downloadMarkdown(applyAssetOutcomes(plan.markdown, outcomes), plan.mdFilename);
       toast.dismiss(pending);
 
       if (failed > 0) {
         toast.warning(
-          `Downloaded — ${failed} of ${plan.assets.length} images could not be saved`,
+          `Downloaded — ${failed} of ${plan.assets.length} images could not be saved` +
+            (misplaced > 0
+              ? '. Another extension changed where downloads go, so they link to the web instead.'
+              : ''),
         );
       } else {
         toast.success(`Downloaded with ${plan.assets.length} images`);

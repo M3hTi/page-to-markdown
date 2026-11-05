@@ -9,17 +9,21 @@
  * off for losing them, so there is nothing to gate.
  */
 export function slugifyTitle(title: string): string {
-  // eslint-disable-next-line no-control-regex
+  // Chrome rejects ("Invalid filename") any path component it can't write
+  // portably: ~ and Unicode format chars (ZWNJ, LRM, BOM…) anywhere, dots or
+  // whitespace at either end, and Windows device names. A slug is a path
+  // component, so it must avoid all of them.
   const slug = title
     .toLowerCase()
-    .replace(/[<>:"/\\|?*[\]#^\x00-\x1f\x7f]/g, '')
+    .replace(/[<>:"/\\|?*[\]#^~\p{Cc}\p{Cf}]/gu, '')
     .trim()
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/^[-.]+|[-.]+$/g, '')
     .slice(0, 80)
-    .replace(/-+$/, '');
-  return slug || 'page-export';
+    .replace(/[-.]+$/, '');
+  if (!slug) return 'page-export';
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/.test(slug) ? `_${slug}` : slug;
 }
 
 export function markdownFilename(title: string): string {
