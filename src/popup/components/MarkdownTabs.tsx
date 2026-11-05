@@ -40,7 +40,11 @@ export function MarkdownTabs({ markdown }: MarkdownTabsProps) {
             <ReactMarkdown
               remarkPlugins={[remarkGfm]}
               rehypePlugins={[rehypeHighlight]}
-              components={{ blockquote: AlertBlockquote }}
+              components={{
+                blockquote: AlertBlockquote,
+                // A same-window link would navigate the popup and lose the output.
+                a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
+              }}
             >
               {markdown}
             </ReactMarkdown>
