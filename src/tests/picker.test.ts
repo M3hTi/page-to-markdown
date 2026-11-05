@@ -1,0 +1,343 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SITE_OVERRIDES_STORAGE_KEY } from '@/utils/site-overrides';
+
+// Picker build step 6 (spec §3, §8): the in-page runtime. jsdom renders the
+// shadow DOM but no layout, so these tests cover structure, state, events and
+// storage; real overlay placement and CSP are manual QA (§11).
+
+type Picker = { start(): void };
+let picker: Picker;
+let root: ShadowRoot | null;
+let stored: Record<string, unknown>;
+let syncSet: ReturnType<typeof vi.fn>;
+
+const ARTICLE = Array(40)
+  .fill('<p>Closures let a function keep using the variables of the scope it was created in.</p>')
+  .join('');
+const PAGE = `
+  <header class="site-header"><nav><a id="home" href="/">Home</a></nav></header>
+  <main>
+    <article class="post-body"><h1>Closures</h1>${ARTICLE}</article>
+    <div class="related-posts" id="related-top"><h3>Related articles</h3>
+      <p id="related-p">First related.</p></div>
+    <div class="related-posts"><p>Second related.</p></div>
+    <div class="css-1x2y3z"><p id="unnamed-p">Only generated class names here.</p></div>
+    <a id="js-link" href="#away">Away</a>
+  </main>`;
+
+const HOST = location.hostname; // jsdom: "localhost"
+
+beforeAll(async () => {
+  await import('@/content/picker');
+  picker = (window as unknown as { __pageToMarkdownPicker: Picker }).__pageToMarkdownPicker;
+});
+
+beforeEach(() => {
+  document.body.innerHTML = PAGE;
+  stored = {};
+  syncSet = vi.fn(async (items: Record<string, unknown>) => {
+    stored = { ...stored, ...items };
+  });
+  vi.stubGlobal('chrome', {
+    storage: {
+      sync: {
+        QUOTA_BYTES_PER_ITEM: 8192,
+        get: async (key: string) => ({ [key]: stored[key] }),
+        set: syncSet,
+      },
+    },
+  });
+  root = null;
+  const attach = Element.prototype.attachShadow;
+  vi.spyOn(Element.prototype, 'attachShadow').mockImplementation(function (this: Element, init) {
+    root = attach.call(this, init);
+    return root;
+  });
+});
+
+afterEach(() => {
+  key('Escape'); // tear down whatever a test left running
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+async function flush() {
+  for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0));
+}
+async function start(rules?: string[]) {
+  if (rules) stored[SITE_OVERRIDES_STORAGE_KEY] = { [HOST]: rules };
+  picker.start();
+  await flush(); // existing rules load
+}
+
+const hosts = () => document.querySelectorAll('[data-page-to-markdown-picker]');
+const part = (name: string) => root!.querySelector<HTMLElement>(`[data-part="${name}"]`)!;
+const action = (name: string) => root!.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!;
+const message = () => part('message').textContent ?? '';
+const shown = (el: HTMLElement) => !el.hidden;
+
+function click(target: Element) {
+  const event = new MouseEvent('click', { bubbles: true, cancelable: true, composed: true });
+  target.dispatchEvent(event);
+  return event;
+}
+function key(k: string, target: EventTarget = document.body) {
+  const event = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, composed: true });
+  target.dispatchEvent(event);
+  return event;
+}
+async function press(name: string) {
+  action(name).click();
+  await flush();
+}
+const $ = (s: string) => document.querySelector(s)!;
+const storedRules = () => (stored[SITE_OVERRIDES_STORAGE_KEY] as Record<string, string[]> | undefined) ?? {};
+
+describe('lifecycle', () => {
+  it('mounts one host with a closed shadow root, and a second start() does nothing', async () => {
+    await start();
+    picker.start();
+    expect(hosts()).toHaveLength(1);
+    expect(Element.prototype.attachShadow).toHaveBeenCalledWith({ mode: 'closed' });
+    expect(message()).toContain("Click the part of the page you don't want");
+  });
+
+  it('Esc tears everything down, and page clicks work again afterwards', async () => {
+    const onClick = vi.fn();
+    $('#js-link').addEventListener('click', onClick);
+    await start();
+    const esc = key('Escape');
+    expect(esc.defaultPrevented).toBe(true);
+    expect(hosts()).toHaveLength(0);
+    click($('#js-link'));
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('Cancel, Done and pagehide tear down too', async () => {
+    await start();
+    await press('cancel');
+    expect(hosts()).toHaveLength(0);
+
+    await start();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(hosts()).toHaveLength(0);
+  });
+});
+
+describe('event handling (§8)', () => {
+  it('a click on a page link reaches neither the element nor document, and its default is prevented', async () => {
+    const onElement = vi.fn();
+    const onDocument = vi.fn();
+    $('#js-link').addEventListener('click', onElement);
+    document.addEventListener('click', onDocument);
+    await start();
+    const event = click($('#js-link'));
+    expect(event.defaultPrevented).toBe(true);
+    expect(onElement).not.toHaveBeenCalled();
+    expect(onDocument).not.toHaveBeenCalled();
+    document.removeEventListener('click', onDocument);
+  });
+
+  it('documented limit: a window capture listener added BEFORE start() still runs first', async () => {
+    const early = vi.fn();
+    window.addEventListener('click', early, true);
+    await start();
+    click($('#js-link'));
+    expect(early).toHaveBeenCalledTimes(1);
+    window.removeEventListener('click', early, true);
+  });
+
+  it('swallows only its own keys: Escape is blocked from the page, other keys pass', async () => {
+    const onKey = vi.fn();
+    document.addEventListener('keydown', onKey);
+    await start();
+    key('s');
+    expect(onKey).toHaveBeenCalledTimes(1);
+    key('Escape');
+    expect(onKey).toHaveBeenCalledTimes(1);
+    document.removeEventListener('keydown', onKey);
+  });
+
+  it('panel buttons still work while page clicks are blocked', async () => {
+    await start();
+    click($('#related-p'));
+    await press('pick-again');
+    expect(message()).toContain("Click the part of the page you don't want");
+  });
+
+  it('hovering shows the friendly name of the element under the pointer', async () => {
+    await start();
+    $('#related-p').dispatchEvent(new MouseEvent('mousemove', { bubbles: true, composed: true }));
+    expect(part('chip').textContent).toBe('Paragraph · First related.');
+    expect(shown(part('hover'))).toBe(true);
+  });
+});
+
+describe('states (§3)', () => {
+  it('"whole page": clicking body or html is detected by the runtime and keeps hovering', async () => {
+    await start();
+    click(document.body);
+    expect(message()).toBe("That's the whole page. Pick something inside it.");
+    expect(shown(action('confirm'))).toBe(false);
+    click(document.documentElement);
+    expect(message()).toBe("That's the whole page. Pick something inside it.");
+    // Still hovering: the next real pick locks normally.
+    click($('#related-top'));
+    expect(shown(action('confirm'))).toBe(true);
+  });
+
+  it('"already removed automatically" for content inside built-in noise', async () => {
+    await start();
+    click($('#home'));
+    expect(message()).toBe('This is already removed automatically. No rule needed.');
+    expect(action('confirm').disabled).toBe(true);
+  });
+
+  it('"already a rule" when an existing rule for this site covers it', async () => {
+    await start(['div.related-posts']);
+    click($('#related-p'));
+    expect(message()).toBe('You already have a rule that removes this.');
+    expect(action('confirm').disabled).toBe(true);
+  });
+
+  it('"no stable rule" and then "too much" walking up from a paragraph of the article', async () => {
+    await start();
+    click($('article p'));
+    expect(message()).toBe("Can't make a reliable rule for this exact part. Try Bigger.");
+    expect(action('confirm').disabled).toBe(true);
+    key('ArrowUp'); // -> article.post-body
+    expect(message()).toBe('This would remove most of the page. Try Smaller.');
+    expect(action('confirm').disabled).toBe(true);
+  });
+
+  it('a pickable element: sentence, both scopes, the selector under Advanced', async () => {
+    await start();
+    click($('#related-top'));
+    expect(message()).toBe(
+      `Remove this box · Related articles First related. from future conversions of ${HOST}?`,
+    );
+    expect(action('confirm').disabled).toBe(false);
+    expect(shown(part('choice'))).toBe(true);
+    expect(part('choice').textContent).toContain('All 2 similar items (highlighted)');
+    expect(part('selector').textContent).toBe('div.related-posts'); // similar is the default
+    root!.querySelector<HTMLInputElement>('input[value="exact"]')!.click();
+    expect(part('selector').textContent).toBe('#related-top');
+  });
+});
+
+describe('Bigger and Smaller', () => {
+  it('walk the clicked path, never below the clicked element and never up to body', async () => {
+    await start();
+    click($('#related-p')); // path: p -> div#related-top -> main
+    expect(action('smaller').disabled).toBe(true);
+    key('ArrowUp');
+    expect(part('selector').textContent).toBe('div.related-posts');
+    await press('bigger'); // main
+    expect(action('bigger').disabled).toBe(true);
+    key('ArrowUp'); // stays on main
+    await press('smaller');
+    key('ArrowDown'); // back to the clicked paragraph, which has a stable id
+    expect(part('selector').textContent).toBe('#related-p');
+    expect(action('smaller').disabled).toBe(true);
+  });
+});
+
+describe('Confirm, Undo and write errors', () => {
+  it('Confirm writes through addSiteSelector, then Undo removes it again', async () => {
+    await start(['.ad']);
+    click($('#related-top'));
+    await press('confirm');
+    expect(storedRules()).toEqual({ [HOST]: ['.ad', 'div.related-posts'] });
+    expect(message()).toBe('Saved. Open Page to Markdown again to see the cleaner result.');
+    expect(shown(action('undo'))).toBe(true);
+
+    await press('undo');
+    expect(storedRules()).toEqual({ [HOST]: ['.ad'] });
+    expect(shown(action('confirm'))).toBe(true);
+    expect(action('confirm').disabled).toBe(false);
+  });
+
+  it('Enter confirms a pickable element', async () => {
+    await start();
+    click($('#related-top'));
+    key('Enter');
+    await flush();
+    expect(storedRules()).toEqual({ [HOST]: ['div.related-posts'] });
+  });
+
+  it('Pick another goes back to hovering; the saved rule then counts as "already a rule"', async () => {
+    await start();
+    click($('#related-top'));
+    await press('confirm');
+    await press('pick-another');
+    click($('#related-p'));
+    expect(message()).toBe('You already have a rule that removes this.');
+  });
+
+  it('Done after saving tears down', async () => {
+    await start();
+    click($('#related-top'));
+    await press('confirm');
+    expect(shown(action('done'))).toBe(true);
+    await press('done');
+    expect(hosts()).toHaveLength(0);
+  });
+
+  it('a failed write keeps the pick and says so', async () => {
+    syncSet.mockRejectedValueOnce(new Error('MAX_WRITE_OPERATIONS_PER_MINUTE'));
+    await start();
+    click($('#related-top'));
+    await press('confirm');
+    expect(message()).toBe("Couldn't save the rule. Please try again.");
+    expect(action('confirm').disabled).toBe(false);
+  });
+
+  it('a full quota says where to make room', async () => {
+    (chrome.storage.sync as { QUOTA_BYTES_PER_ITEM: number }).QUOTA_BYTES_PER_ITEM = 10;
+    await start();
+    click($('#related-top'));
+    await press('confirm');
+    expect(message()).toBe('Your site rules are full. Remove some in Settings → Per-site overrides.');
+    expect(syncSet).not.toHaveBeenCalled();
+  });
+});
+
+describe('styling (§8): constructable stylesheet first, inline styles as the fallback', () => {
+  it('falls back to inline styles when CSSStyleSheet cannot be constructed', async () => {
+    vi.stubGlobal('CSSStyleSheet', function () {
+      throw new TypeError('Illegal constructor');
+    });
+    await start();
+    expect(part('panel').style.position).toBe('fixed');
+  });
+
+  it('uses adoptedStyleSheets, with no inline styles, when the sheet applies', async () => {
+    const sheets: string[] = [];
+    class FakeSheet {
+      replaceSync(css: string) {
+        sheets.push(css);
+      }
+    }
+    vi.stubGlobal('CSSStyleSheet', FakeSheet);
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element) =>
+      el.getAttribute('data-part') === 'panel'
+        ? ({ position: 'fixed' } as CSSStyleDeclaration)
+        : real(el),
+    );
+    await start();
+    expect(sheets[0]).toContain('.panel{');
+    expect((root as unknown as { adoptedStyleSheets: unknown[] }).adoptedStyleSheets[0]).toBeInstanceOf(
+      FakeSheet,
+    );
+    expect(part('panel').style.position).toBe('');
+  });
+
+  it('falls back when the adopted sheet does not actually apply', async () => {
+    vi.stubGlobal('CSSStyleSheet', class {
+      replaceSync() {}
+    });
+    await start(); // jsdom's computed style never reports position: fixed here
+    expect(part('panel').style.position).toBe('fixed');
+  });
+});
