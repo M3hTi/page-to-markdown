@@ -32,12 +32,20 @@ export function OptionsApp({
   const [errors, setErrors] = useState<Map<string, string[]>>(new Map());
   const [quotaError, setQuotaError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
+    // Unlock only on success: unlocking over an empty list after a failed
+    // read would let Save write {} and delete every stored rule.
     loadOverrides()
-      .then((overrides) => setCards(overridesToCards(overrides)))
-      .catch((err) => console.error('Failed to load site overrides', err))
-      .finally(() => setLoaded(true));
+      .then((overrides) => {
+        setCards(overridesToCards(overrides));
+        setLoaded(true);
+      })
+      .catch((err) => {
+        console.error('Failed to load site overrides', err);
+        setLoadError(err instanceof Error ? err.message : String(err));
+      });
   }, [loadOverrides]);
 
   const addCard = useCallback(() => {
@@ -89,6 +97,12 @@ export function OptionsApp({
           </p>
         </header>
 
+        {loadError && (
+          <p role="alert" className="text-sm text-destructive">
+            Couldn&apos;t load your site overrides ({loadError}). Editing is off so nothing gets
+            overwritten. Reload this page to try again.
+          </p>
+        )}
         {quotaError && <p className="text-sm text-destructive">{quotaError}</p>}
 
         <div className="space-y-3">
