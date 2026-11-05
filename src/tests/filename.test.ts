@@ -46,4 +46,26 @@ describe('slugifyTitle', () => {
   it('markdownFilename appends .md', () => {
     expect(markdownFilename('Hello World')).toBe('hello-world.md');
   });
+
+  // Chrome rejects a download whose path has a component it can't write
+  // portably (net::IsSafePortablePathComponent): ~ and Unicode format chars
+  // anywhere, dots/whitespace at either end, and Windows device names.
+  it('strips ~ and invisible Unicode format characters (ZWNJ, LRM, BOM, ZWSP)', () => {
+    expect(slugifyTitle('Hello~World')).toBe('helloworld');
+    expect(slugifyTitle('\u200Eabc\u200B\uFEFF')).toBe('abc');
+    expect(slugifyTitle('می\u200Cشود')).toBe('میشود');
+  });
+
+  it('never starts or ends with a dot', () => {
+    expect(slugifyTitle('Version 2.0.')).toBe('version-2.0');
+    expect(slugifyTitle('...hidden')).toBe('hidden');
+    expect(slugifyTitle('a. . .')).toBe('a');
+  });
+
+  it('never produces a Windows device name', () => {
+    expect(slugifyTitle('CON')).toBe('_con');
+    expect(slugifyTitle('nul')).toBe('_nul');
+    expect(slugifyTitle('Aux.Report')).toBe('_aux.report');
+    expect(slugifyTitle('Console')).toBe('console');
+  });
 });

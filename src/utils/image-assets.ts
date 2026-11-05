@@ -156,6 +156,25 @@ export function assetBasename(path: string): string {
   return cut === -1 ? path : path.slice(cut + 1);
 }
 
+/**
+ * True when the image was saved, and inside the folder planDownload asked for.
+ * Chrome may change the file's NAME (extension fix, " (1)" suffix), which the
+ * link follows. But when another extension's onDeterminingFilename overrides
+ * the path, the file lands elsewhere, and an `assets/<name>` link would point
+ * at nothing, so that counts as not saved. Paths are compared NFC-normalized
+ * (macOS can report decomposed Unicode). A bare name carries no folder to
+ * contradict, so it is trusted.
+ */
+export function savedWhereRequested({ asset, savedAs }: AssetOutcome): boolean {
+  if (savedAs === null) return false;
+  const saved = savedAs.replace(/\\/g, '/').normalize('NFC');
+  const cut = saved.lastIndexOf('/');
+  if (cut === -1) return true;
+  const savedDir = saved.slice(0, cut);
+  const requestedDir = asset.filename.slice(0, asset.filename.lastIndexOf('/')).normalize('NFC');
+  return savedDir === requestedDir || savedDir.endsWith(`/${requestedDir}`);
+}
+
 /** A destination with spaces or parens has to be angle-bracketed to survive `![](…)`. */
 function markdownDestination(path: string): string {
   return /[\s()]/.test(path) ? `<${path}>` : path;
@@ -177,9 +196,10 @@ function markdownDestination(path: string): string {
 export function applyAssetOutcomes(markdown: string, outcomes: AssetOutcome[]): string {
   const replacements = new Map<string, string>();
 
-  for (const { asset, savedAs } of outcomes) {
+  for (const outcome of outcomes) {
+    const { asset, savedAs } = outcome;
     const requested = `assets/${asset.filename.split('/').pop()}`;
-    const actual = savedAs === null ? asset.url : `assets/${assetBasename(savedAs)}`;
+    const actual = savedWhereRequested(outcome) ? `assets/${assetBasename(savedAs!)}` : asset.url;
     if (actual !== requested) replacements.set(requested, markdownDestination(actual));
   }
   if (replacements.size === 0) return markdown;

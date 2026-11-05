@@ -1,4 +1,4 @@
-import type { AssetOutcome, ImageAsset } from '@/utils/image-assets';
+import { savedWhereRequested, type AssetOutcome, type ImageAsset } from '@/utils/image-assets';
 
 /**
  * Triggers a .md download from the popup. MV3 service workers lack
@@ -38,6 +38,8 @@ function startDownload(options: chrome.downloads.DownloadOptions): Promise<numbe
 export interface AssetDownloadResult {
   saved: number;
   failed: number;
+  /** Of `failed`: saved, but not where asked (a download manager renamed it). */
+  misplaced: number;
   /** Where Chrome actually wrote each asset — the Markdown is reconciled against this. */
   outcomes: AssetOutcome[];
 }
@@ -69,7 +71,7 @@ export async function downloadImageAssets(
   assets: ImageAsset[],
   timeoutMs = 15_000,
 ): Promise<AssetDownloadResult> {
-  if (assets.length === 0) return { saved: 0, failed: 0, outcomes: [] };
+  if (assets.length === 0) return { saved: 0, failed: 0, misplaced: 0, outcomes: [] };
 
   const settled = new Map<number, boolean>();
   let onSettle = () => {};
@@ -122,9 +124,13 @@ export async function downloadImageAssets(
       })),
     );
 
+    // An image saved outside <slug>/assets/ (another extension rewrote the
+    // path) counts as failed: the Markdown links it by URL instead.
+    const failed = outcomes.filter((o) => !savedWhereRequested(o)).length;
     return {
-      saved: outcomes.filter((o) => o.savedAs !== null).length,
-      failed: outcomes.filter((o) => o.savedAs === null).length,
+      saved: outcomes.length - failed,
+      failed,
+      misplaced: outcomes.filter((o) => o.savedAs !== null && !savedWhereRequested(o)).length,
       outcomes,
     };
   } finally {
