@@ -58,6 +58,19 @@ export async function captureSelectionFromTab(tabId: number): Promise<Extraction
   return result?.ok ? result : { ok: false, reason: 'no-content' };
 }
 
+/**
+ * Injects the element picker into the tab and starts it (picker spec §7):
+ * the same two-step pattern as runInjection. Throws when the page can't be
+ * scripted, so the caller can say so and keep the popup open.
+ */
+export async function startPicker(tabId: number): Promise<void> {
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['content/picker.js'] });
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    func: () => window.__pageToMarkdownPicker?.start(),
+  });
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function extractFromTab(
