@@ -59,6 +59,13 @@ export default defineManifest({
       description: 'Open the Page to Markdown popup',
     },
   },
+  // Backstop for the preview's image placeholders: no extension page may load a
+  // remote image. script-src/object-src restate MV3's mandatory floor (setting
+  // this key replaces the default). No default-src/connect-src on purpose —
+  // image download goes through chrome.downloads, which page CSP does not govern.
+  content_security_policy: {
+    extension_pages: "script-src 'self'; object-src 'self'; img-src 'self' data: blob:",
+  },
   permissions: ['activeTab', 'scripting', 'downloads', 'storage', 'contextMenus', 'tabs'],
   optional_host_permissions: ['<all_urls>'],
 });
