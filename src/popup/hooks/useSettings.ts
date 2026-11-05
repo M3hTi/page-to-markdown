@@ -25,15 +25,25 @@ export function useSettings() {
       .finally(() => setLoaded(true));
   }, []);
 
-  const updateSetting = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
-    setSettings((prev) => {
-      const next = { ...prev, [key]: value };
-      chrome.storage.sync
-        .set({ [STORAGE_KEY]: next })
-        .catch((err) => console.error('Failed to save settings', err));
-      return next;
-    });
-  }, []);
+  /** Resolves with the write's error message, or null once stored. Never rejects,
+   * so fire-and-forget callers (the popup toggles) stay safe. */
+  const updateSetting = useCallback(
+    <K extends keyof Settings>(key: K, value: Settings[K]): Promise<string | null> =>
+      new Promise((resolve) => {
+        setSettings((prev) => {
+          const next = { ...prev, [key]: value };
+          chrome.storage.sync.set({ [STORAGE_KEY]: next }).then(
+            () => resolve(null),
+            (err) => {
+              console.error('Failed to save settings', err);
+              resolve(err instanceof Error ? err.message : String(err));
+            },
+          );
+          return next;
+        });
+      }),
+    [],
+  );
 
   // Resolved here so every consumer — popup, batch page — sees the Obsidian
   // preset applied without knowing it exists (P3-2). Writes stay raw, so
