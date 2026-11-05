@@ -1,5 +1,10 @@
 import type { SiteOverrides } from '@/types';
-import { getSiteSelectorsForHostname } from '@/options/site-overrides-logic';
+import {
+  getSiteSelectorsForHostname,
+  withSelectorAdded,
+  withSelectorRemoved,
+  type AddSelectorResult,
+} from '@/options/site-overrides-logic';
 
 export const SITE_OVERRIDES_STORAGE_KEY = 'page-to-markdown-site-overrides';
 
@@ -10,6 +15,26 @@ export async function getSiteOverrides(): Promise<SiteOverrides> {
 
 export async function setSiteOverrides(overrides: SiteOverrides): Promise<void> {
   await chrome.storage.sync.set({ [SITE_OVERRIDES_STORAGE_KEY]: overrides });
+}
+
+/** Read → pure merge → write, for the element picker. Nothing is written when
+ * the add is rejected. */
+export async function addSiteSelector(hostname: string, selector: string): Promise<AddSelectorResult> {
+  const result = withSelectorAdded(
+    await getSiteOverrides(),
+    hostname,
+    selector,
+    chrome.storage.sync.QUOTA_BYTES_PER_ITEM,
+  );
+  if (result.ok) await setSiteOverrides(result.overrides);
+  return result;
+}
+
+/** The picker's Undo. Skips the write when the selector is already gone. */
+export async function removeSiteSelector(hostname: string, selector: string): Promise<void> {
+  const current = await getSiteOverrides();
+  const next = withSelectorRemoved(current, hostname, selector);
+  if (next !== current) await setSiteOverrides(next);
 }
 
 /** Calls `listener` with the new map whenever any context writes the overrides

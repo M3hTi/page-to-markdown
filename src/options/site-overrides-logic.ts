@@ -96,6 +96,43 @@ export function exceedsQuota(overrides: SiteOverrides, limitBytes: number): bool
   return overridesByteSize(overrides) > limitBytes;
 }
 
+export type AddSelectorResult =
+  | { ok: true; overrides: SiteOverrides }
+  | { ok: false; reason: 'duplicate' | 'invalid' | 'quota' };
+
+/**
+ * Adds ONE selector for ONE host (the element picker's write, spec §6). Same
+ * rules as a typed rule: a bare, already-normalized hostname (the picker
+ * passes location.hostname), a selector the options page would accept, no
+ * duplicate, and the sync quota. Never mutates `overrides`.
+ */
+export function withSelectorAdded(
+  overrides: SiteOverrides,
+  hostname: string,
+  selector: string,
+  quotaLimitBytes: number,
+): AddSelectorResult {
+  if (!isBareHostname(hostname) || !isValidSelector(selector)) return { ok: false, reason: 'invalid' };
+  const current = overrides[hostname] ?? [];
+  if (current.includes(selector)) return { ok: false, reason: 'duplicate' };
+  const next = { ...overrides, [hostname]: [...current, selector] };
+  return exceedsQuota(next, quotaLimitBytes) ? { ok: false, reason: 'quota' } : { ok: true, overrides: next };
+}
+
+/** Undo of withSelectorAdded: drops the host key with its last selector, and
+ * returns the same map (by identity) when there is nothing to remove. */
+export function withSelectorRemoved(
+  overrides: SiteOverrides,
+  hostname: string,
+  selector: string,
+): SiteOverrides {
+  const current = overrides[hostname];
+  if (!current?.includes(selector)) return overrides;
+  const { [hostname]: _removed, ...rest } = overrides;
+  const remaining = current.filter((s) => s !== selector);
+  return remaining.length > 0 ? { ...rest, [hostname]: remaining } : rest;
+}
+
 /** Loads a stored SiteOverrides map into editable cards for the options page. */
 export function overridesToCards(overrides: SiteOverrides): OverrideCardInput[] {
   return Object.entries(overrides).map(([hostname, selectors]) => ({
