@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { withSelectorAdded, withSelectorRemoved } from '@/options/site-overrides-logic';
 import {
   normalizeHostname,
   isBareHostname,
@@ -269,3 +270,71 @@ describe('validateOverrideCards (P2-1)', () => {
   });
 });
 
+// Picker build step 3 (spec §6 "Pure merge"): the picker adds ONE selector for
+// ONE host without going through the options page's card editor.
+describe('withSelectorAdded (picker step 3)', () => {
+  const QUOTA = 8192;
+
+  it('adds a new host', () => {
+    const before = { 'a.com': ['.x'] };
+    expect(withSelectorAdded(before, 'news.example.org', 'aside.related', QUOTA)).toEqual({
+      ok: true,
+      overrides: { 'a.com': ['.x'], 'news.example.org': ['aside.related'] },
+    });
+    expect(before).toEqual({ 'a.com': ['.x'] }); // input untouched
+  });
+
+  it('appends to an existing host, keeping order', () => {
+    const before = { 'a.com': ['.x'] };
+    expect(withSelectorAdded(before, 'a.com', '.y', QUOTA)).toEqual({
+      ok: true,
+      overrides: { 'a.com': ['.x', '.y'] },
+    });
+    expect(before['a.com']).toEqual(['.x']); // the list is not mutated either
+  });
+
+  it('rejects a selector the host already has', () => {
+    expect(withSelectorAdded({ 'a.com': ['.x'] }, 'a.com', '.x', QUOTA)).toEqual({
+      ok: false,
+      reason: 'duplicate',
+    });
+  });
+
+  it.each(['', 'https://a.com', 'a.com/path', 'a.com:8080', 'A.com', ' a.com'])(
+    'rejects the invalid host %j',
+    (host) => {
+      expect(withSelectorAdded({}, host, '.x', QUOTA)).toEqual({ ok: false, reason: 'invalid' });
+    },
+  );
+
+  it.each(['', 'div[', 'p::before', '..x'])('rejects the invalid selector %j', (selector) => {
+    expect(withSelectorAdded({}, 'a.com', selector, QUOTA)).toEqual({ ok: false, reason: 'invalid' });
+  });
+
+  it('rejects an add that would exceed the quota, and accepts one that fits exactly', () => {
+    const before = { 'a.com': ['.x'] };
+    const fits = overridesByteSize({ 'a.com': ['.x', '.y'] });
+    expect(withSelectorAdded(before, 'a.com', '.y', fits - 1)).toEqual({ ok: false, reason: 'quota' });
+    expect(withSelectorAdded(before, 'a.com', '.y', fits).ok).toBe(true);
+  });
+});
+
+describe('withSelectorRemoved (picker step 3)', () => {
+  it('removes one selector and keeps the rest', () => {
+    const before = { 'a.com': ['.x', '.y'], 'b.com': ['.z'] };
+    expect(withSelectorRemoved(before, 'a.com', '.x')).toEqual({ 'a.com': ['.y'], 'b.com': ['.z'] });
+    expect(before).toEqual({ 'a.com': ['.x', '.y'], 'b.com': ['.z'] }); // input untouched
+  });
+
+  it('drops the host key when its last selector goes', () => {
+    const after = withSelectorRemoved({ 'a.com': ['.x'], 'b.com': ['.z'] }, 'a.com', '.x');
+    expect(after).toEqual({ 'b.com': ['.z'] });
+    expect('a.com' in after).toBe(false);
+  });
+
+  it('returns the same map when there is nothing to remove', () => {
+    const before = { 'a.com': ['.x'] };
+    expect(withSelectorRemoved(before, 'a.com', '.missing')).toBe(before);
+    expect(withSelectorRemoved(before, 'missing.com', '.x')).toBe(before);
+  });
+});
