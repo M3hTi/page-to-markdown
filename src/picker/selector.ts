@@ -1,5 +1,5 @@
 import { isValidSelector } from '@/options/site-overrides-logic';
-import { MAX_REMOVED_TEXT_SHARE, removedTextShare, textLength } from '@/content/safety';
+import { prepareRuleCheck, type RuleCheck } from '@/content/safety';
 
 /*
  * Element picker, selector generation (spec §5). Turns the element the user
@@ -61,8 +61,9 @@ export interface PickResult {
 
 type Kind = 'id' | 'class' | 'attr';
 
-/** The candidate if it is safe to offer, else null (spec §5 "kept only if"). */
-function keep(el: Element, doc: Document, selector: string, baseline: number): Candidate | null {
+/** The candidate if it is safe to offer, else null (spec §5 "kept only if").
+ * `check` is null only for the ignoreSize classification pass. */
+function keep(el: Element, doc: Document, selector: string, check: RuleCheck | null): Candidate | null {
   if (!isValidSelector(selector)) return null;
   let matches: Element[];
   try {
@@ -71,17 +72,27 @@ function keep(el: Element, doc: Document, selector: string, baseline: number): C
     return null;
   }
   if (!matches.includes(el)) return null;
-  // Also keeps html/body out: removedTextShare scores them as the whole page.
-  if (removedTextShare(doc, selector, baseline) > MAX_REMOVED_TEXT_SHARE) return null;
+  // The same check extraction runs, so a rule offered here is never skipped
+  // there. It also keeps html/body out: they count as the whole page.
+  if (check?.removesTooMuch(selector)) return null;
   return { selector, matchCount: matches.length };
 }
 
-export function buildCandidates(el: Element, doc: Document = el.ownerDocument): PickResult {
+/**
+ * `ignoreSize` skips only the 50% check. It tells the picker whether an empty
+ * result means "too much" (stable names exist but every rule is too big) or
+ * "no stable rule"; its result must never be offered for saving.
+ */
+export function buildCandidates(
+  el: Element,
+  doc: Document = el.ownerDocument,
+  { ignoreSize = false }: { ignoreSize?: boolean } = {},
+): PickResult {
   const tag = el.localName;
-  const baseline = textLength(doc.body);
+  const check = ignoreSize ? null : prepareRuleCheck(doc);
   const kept: Array<Candidate & { kind: Kind }> = [];
   const add = (selector: string, kind: Kind) => {
-    const candidate = keep(el, doc, selector, baseline);
+    const candidate = keep(el, doc, selector, check);
     if (candidate) kept.push({ ...candidate, kind });
     return candidate;
   };
@@ -89,7 +100,7 @@ export function buildCandidates(el: Element, doc: Document = el.ownerDocument): 
   // 1. A unique stable id.
   const id = el.getAttribute('id');
   if (id && isStableToken(id)) {
-    const candidate = keep(el, doc, `#${id}`, baseline);
+    const candidate = keep(el, doc, `#${id}`, check);
     if (candidate?.matchCount === 1) kept.push({ ...candidate, kind: 'id' });
   }
 

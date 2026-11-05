@@ -154,7 +154,7 @@ paths follow the same rules.
 | `src/picker/selector.ts` | **new.** Pure DOM logic: candidate selectors, stability rules, safety check, friendly name. No chrome APIs. |
 | `src/content/picker.ts` | **new.** Overlay, panel, event handling, state machine, `window.__pageToMarkdownPicker`. |
 | `src/content/noise.ts` | **new.** `NOISE_SELECTORS` moved out of `extract.ts`, so the picker can say "already removed automatically" without running `extract.ts`'s side effect. `extract.ts` imports it. |
-| `src/content/safety.ts` | **new.** `MAX_REMOVED_TEXT_SHARE = 0.5` and `removedTextShare()` (§5a). Shared by `extract.ts` and the picker, so both use one threshold. |
+| `src/content/safety.ts` | **new.** `MAX_REMOVED_TEXT_SHARE = 0.5`, `removedTextShare()`, and `prepareRuleCheck()`, the one size check that `extract.ts` and the picker both call (§5a). |
 | `src/content/extract.ts` | skips any site selector that fails the safety check, and returns them as `skippedSiteSelectors` (§5a). |
 | `src/types/index.ts` | `ExtractionSuccess.skippedSiteSelectors: string[]` (always `[]` for selection capture). |
 | `src/options/site-overrides-logic.ts` | add pure `withSelectorAdded()` / `withSelectorRemoved()`. |
@@ -242,14 +242,17 @@ class or id.
 Each candidate is kept only if all of these hold:
 
 - `querySelectorAll` does not throw, and the result contains `el`.
-- It does not match `html` or `body`.
 - `isValidSelector()` from `site-overrides-logic.ts` accepts it. This is the
   same check as a typed rule, so the picker can never save something the
   options page would reject.
-- **Safety:** `removedTextShare(document.body, selector) ≤ MAX_REMOVED_TEXT_SHARE`
-  (§5a). This is the same function and threshold extraction uses. If it is
-  over, the candidate is dropped, and if every candidate fails we show the
-  "Too much" state.
+- **Safety:** `prepareRuleCheck(document).removesTooMuch(selector)` is false
+  (§5a). This is **the same function extraction calls**, so the picker accepts
+  a rule if and only if extraction would apply it. It measures against the
+  page **after the built-in pre-clean**, not against `document.body` (see §5a
+  for why). It also keeps `html` and `body` out, since they count as the whole
+  page. If it fails, the candidate is dropped. If every candidate fails but
+  `buildCandidates(el, doc, { ignoreSize: true })` still finds one, the panel
+  shows "Too much"; otherwise it shows "No stable rule".
 
 ### Output
 
@@ -259,7 +262,7 @@ export interface PickResult {
   similar: Candidate | null; // first kept class/attr candidate (2–4) with matchCount > 1, all matches same tag
 }
 export interface Candidate { selector: string; matchCount: number }
-export function buildCandidates(el: Element, doc: Document): PickResult;
+export function buildCandidates(el: Element, doc: Document, opts?: { ignoreSize?: boolean }): PickResult;
 export function friendlyName(el: Element): string;
 export function coveredBy(el: Element, selectors: string[]): string | null; // first selector matching el or an ancestor
 ```
@@ -283,20 +286,48 @@ re-checks every site selector, every time:
 // src/content/safety.ts
 export const MAX_REMOVED_TEXT_SHARE = 0.5;
 
-/** Share of `root`'s text inside the selector's OUTERMOST matches (nested matches count once). */
-export function removedTextShare(root: Element, selector: string, baseline = textLength(root)): number;
+/** Share of the body text inside the selector's OUTERMOST matches (nested matches count once). */
+export function removedTextShare(doc: Document, selector: string, baseline?: number): number;
+
+/** THE size check, shared by extraction and the picker. */
+export function prepareRuleCheck(doc: Document): {
+  copy: Document; // the page after the built-in pre-clean
+  removesTooMuch(selector: string): boolean;
+};
 ```
 
-In `extractPage`, after the `NOISE_SELECTORS` pass and before the site
-selectors:
+**What it measures against: the page after the built-in pre-clean**, not
+`document.body`. `prepareRuleCheck` clones the page and runs the built-in
+pre-clean on the clone (callout `<aside>`s rewritten to `<section>`s, then
+`NOISE_SELECTORS` removed). That clone is exactly what site rules, and then
+Readability, run against. The baseline is that clone's body text, measured
+once with whitespace collapsed.
 
-1. `baseline = textLength(clone.body)`, measured once. Whitespace is collapsed,
-   the same as the picker.
-2. For each site selector, in order: if
-   `removedTextShare(clone.body, selector, baseline) > MAX_REMOVED_TEXT_SHARE`,
-   **skip it** (remove nothing) and push it onto `skippedSiteSelectors`.
-   Otherwise remove its matches as today. An invalid selector keeps today's
-   behaviour (caught and ignored), and it is not reported as skipped.
+*Why:* site rules never see the navigation, sidebars and footers the
+built-in pass has already removed, so a share measured against the raw
+`document.body` is the wrong question. A real-browser probe on MDN showed the
+cost. Menus, sidebar and footer hold about half the page text, so the
+article body measured 47% of `document.body` (the picker accepted it) but 97%
+of the cleaned page (extraction skipped it every time). The picker offered a
+rule that could never run. One function measured one way removes that class
+of disagreement by construction.
+
+**With no text left to measure** (empty, image-only, or all-noise pages, so
+the baseline is 0), any rule that matches something counts as too much. 0/0
+proves nothing is safe, and treating it as 0% would let a rule covering the
+whole page through. A rule that matches nothing is never too much. An invalid
+selector matches nothing.
+
+In `extractPage`:
+
+1. `const { copy, removesTooMuch } = prepareRuleCheck(document)`. `copy` is
+   what Readability parses.
+2. For each site selector, in order: if `removesTooMuch(selector)`, **skip it**
+   (remove nothing) and push it onto `skippedSiteSelectors`. Otherwise remove
+   its matches from `copy` as today. An invalid selector keeps today's
+   behaviour (caught and ignored), and it is not reported as skipped. Each
+   rule is checked against the copy as earlier rules left it, but always
+   against the original baseline.
 3. Return `skippedSiteSelectors` on `ExtractionSuccess`.
 
 The check is per rule. Several rules that are each under 50% can together
