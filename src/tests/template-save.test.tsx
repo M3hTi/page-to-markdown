@@ -17,7 +17,10 @@ beforeEach(() => {
   vi.useFakeTimers();
   syncSet = vi.fn(async () => {});
   vi.stubGlobal('chrome', {
-    storage: { sync: { QUOTA_BYTES_PER_ITEM: 8192, get: async () => ({}), set: syncSet } },
+    storage: {
+      sync: { QUOTA_BYTES_PER_ITEM: 8192, get: async () => ({}), set: syncSet },
+      onChanged: { addListener: () => {}, removeListener: () => {} },
+    },
   });
   container = document.createElement('div');
   document.body.appendChild(container);

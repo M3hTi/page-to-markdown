@@ -6,7 +6,7 @@ import { HostnameCard } from '@/options/components/HostnameCard';
 import { FrontmatterTemplateCard } from '@/options/components/FrontmatterTemplateCard';
 import { useSettings } from '@/popup/hooks/useSettings';
 import { validateFrontmatterTemplate } from '@/markdown/metadata';
-import { getSiteOverrides, setSiteOverrides } from '@/utils/site-overrides';
+import { getSiteOverrides, onSiteOverridesChanged, setSiteOverrides } from '@/utils/site-overrides';
 import {
   overridesToCards,
   validateOverrideCards,
@@ -35,6 +35,12 @@ export function OptionsApp({
   const [quotaError, setQuotaError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Unsaved card edits. While set, a change made elsewhere is offered via the
+  // banner instead of replacing the cards, and closing the tab warns.
+  const [dirty, setDirty] = useState(false);
+  const [changedElsewhere, setChangedElsewhere] = useState<SiteOverrides | null>(null);
+  /** The map this page is writing, so its own onChanged echo is not "elsewhere". */
+  const ownWrite = useRef<string | null>(null);
 
   // The template autosaves, but chrome.storage.sync allows only 120 writes a
   // minute, so a burst of typing is one write ~500 ms after the last key.
@@ -89,16 +95,46 @@ export function OptionsApp({
       });
   }, [loadOverrides]);
 
+  const showOverrides = useCallback((overrides: SiteOverrides) => {
+    setCards(overridesToCards(overrides));
+    setErrors(new Map());
+    setQuotaError(null);
+    setDirty(false);
+    setChangedElsewhere(null);
+  }, []);
+
+  useEffect(() => {
+    if (!loaded) return;
+    return onSiteOverridesChanged((latest) => {
+      if (JSON.stringify(latest) === ownWrite.current) return;
+      if (dirty) setChangedElsewhere(latest);
+      else showOverrides(latest);
+    });
+  }, [loaded, dirty, showOverrides]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = ''; // older Chrome needs it set to show the prompt
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
   const addCard = useCallback(() => {
     setCards((prev) => [...prev, { id: crypto.randomUUID(), hostname: '', selectorsText: '' }]);
+    setDirty(true);
   }, []);
 
   const updateCard = useCallback((id: string, patch: Partial<OverrideCardInput>) => {
     setCards((prev) => prev.map((card) => (card.id === id ? { ...card, ...patch } : card)));
+    setDirty(true);
   }, []);
 
   const removeCard = useCallback((id: string) => {
     setCards((prev) => prev.filter((card) => card.id !== id));
+    setDirty(true);
   }, []);
 
   const save = useCallback(async () => {
@@ -117,7 +153,10 @@ export function OptionsApp({
     setErrors(new Map());
     setQuotaError(null);
     try {
+      ownWrite.current = JSON.stringify(result.overrides);
       await persistOverrides(result.overrides);
+      setDirty(false);
+      setChangedElsewhere(null); // saving is the explicit choice to keep this version
       toast.success('Site overrides saved');
     } catch (err) {
       console.error('Failed to save site overrides', err);
@@ -143,6 +182,20 @@ export function OptionsApp({
             Couldn&apos;t load your site overrides ({loadError}). Editing is off so nothing gets
             overwritten. Reload this page to try again.
           </p>
+        )}
+        {changedElsewhere && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-2 rounded-md border border-yellow-300 bg-yellow-50 p-3 text-sm text-yellow-900"
+          >
+            <p className="flex-1">
+              Your site rules were changed somewhere else, for example in another tab. Your
+              unsaved edits here are still shown. Save keeps them; Load latest discards them.
+            </p>
+            <Button size="sm" variant="secondary" onClick={() => showOverrides(changedElsewhere)}>
+              Load latest
+            </Button>
+          </div>
         )}
         {quotaError && <p className="text-sm text-destructive">{quotaError}</p>}
 
