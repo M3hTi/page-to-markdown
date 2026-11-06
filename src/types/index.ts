@@ -13,7 +13,11 @@ export interface ExtractionSuccess {
   /** Site rules extraction skipped because they would have removed most of the
    * page (picker spec §5a). Always [] for a selection; absent counts as none. */
   skippedSiteSelectors?: string[];
+  /** Text direction of the captured content. Absent counts as ltr. */
+  dir?: TextDirection;
 }
+
+export type TextDirection = 'ltr' | 'rtl';
 
 export interface ExtractionFailure {
   ok: false;

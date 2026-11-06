@@ -1,5 +1,5 @@
 import { Readability } from '@mozilla/readability';
-import type { CaptureMode, ExtractionResult } from '@/types';
+import type { CaptureMode, ExtractionResult, TextDirection } from '@/types';
 import { calloutKind } from '@/markdown/callouts';
 import { prepareRuleCheck } from '@/content/safety';
 
@@ -9,13 +9,25 @@ import { prepareRuleCheck } from '@/content/safety';
 // for a hand-made selection (the user's pick is authoritative). Emptiness is
 // judged downstream from the produced Markdown, not text length, so an
 // image-only selection (zero text) is still returned.
+const toDirection = (value: string | null | undefined): TextDirection =>
+  value?.trim().toLowerCase() === 'rtl' ? 'rtl' : 'ltr';
+
+/** The browser's computed direction at `el`. jsdom computes none, so the
+ * nearest dir attribute stands in there. */
+function directionAt(el: Element | null): TextDirection {
+  if (!el) return toDirection(document.documentElement.getAttribute('dir'));
+  return toDirection(getComputedStyle(el).direction || el.closest('[dir]')?.getAttribute('dir'));
+}
+
 function extractSelection(): ExtractionResult {
   const selection = window.getSelection();
   if (!selection || selection.rangeCount === 0) {
     return { ok: false, reason: 'no-content' };
   }
+  const range = selection.getRangeAt(0);
   const container = document.createElement('div');
-  container.appendChild(selection.getRangeAt(0).cloneContents());
+  container.appendChild(range.cloneContents());
+  const common = range.commonAncestorContainer;
   return {
     ok: true,
     title: document.title || 'Untitled page',
@@ -24,6 +36,7 @@ function extractSelection(): ExtractionResult {
     html: container.innerHTML,
     textLength: selection.toString().trim().length,
     skippedSiteSelectors: [],
+    dir: directionAt(common instanceof Element ? common : common.parentElement),
   };
 }
 
@@ -88,6 +101,10 @@ function extractPage(mode: CaptureMode = 'whole-page', siteSelectors: string[] =
     html: article.content,
     textLength: text.length,
     skippedSiteSelectors,
+    // Readability resolves the picked content's own dir (its nearest dir
+    // attribute, up to <html>); <html dir> covers an empty answer.
+    // shortcut: a direction set only by CSS (no dir attribute) reads as ltr; use the live computed style if a site needs it.
+    dir: toDirection(article.dir || document.documentElement.getAttribute('dir')),
   };
 }
 
