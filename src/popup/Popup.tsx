@@ -298,7 +298,7 @@ export function Popup() {
                 </p>
               )}
               {siteRules && <SiteRulesLine {...siteRules} />}
-              <MarkdownTabs markdown={view.markdown} />
+              <MarkdownTabs markdown={view.markdown} dir={payload?.dir} />
             </>
           )}
 

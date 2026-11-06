@@ -6,6 +6,7 @@ import { AlertBlockquote } from '@/popup/components/AlertBlockquote';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/popup/components/ui/tabs';
 import { ScrollArea } from '@/popup/components/ui/scroll-area';
 import { Textarea } from '@/popup/components/ui/textarea';
+import type { TextDirection } from '@/types';
 
 /** The preview never fetches images: a remote <img> would be a network request
  * the privacy promise rules out. The Markdown itself keeps the real link. */
@@ -20,9 +21,11 @@ function ImagePlaceholder({ alt }: { alt?: string }) {
 
 interface MarkdownTabsProps {
   markdown: string;
+  /** Direction of the captured content; rtl lays the preview out right-to-left. */
+  dir?: TextDirection;
 }
 
-export function MarkdownTabs({ markdown }: MarkdownTabsProps) {
+export function MarkdownTabs({ markdown, dir }: MarkdownTabsProps) {
   return (
     <Tabs defaultValue="markdown">
       <TabsList className="grid w-full grid-cols-2">
@@ -47,8 +50,11 @@ export function MarkdownTabs({ markdown }: MarkdownTabsProps) {
 
       <TabsContent value="preview">
         <ScrollArea className="h-64 rounded-md border px-3 py-2">
-          <div className="markdown-preview">
+          <div className="markdown-preview" dir={dir === 'rtl' ? 'rtl' : undefined}>
             <ReactMarkdown
+              // Raw HTML (the <div dir="rtl"> wrapper) would be printed as literal
+              // text; the preview takes its direction from `dir` instead.
+              skipHtml
               remarkPlugins={[remarkGfm]}
               rehypePlugins={[rehypeHighlight]}
               components={{
