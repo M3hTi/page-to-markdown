@@ -341,3 +341,36 @@ describe('styling (§8): constructable stylesheet first, inline styles as the fa
     expect(part('panel').style.position).toBe('fixed');
   });
 });
+
+describe('controls hidden with the hidden attribute are really hidden (bug 1)', () => {
+  // An author `display` rule beats the browser's own [hidden] { display: none },
+  // so a hidden element with one stays visible (seen live on github.com). jsdom
+  // takes the inline-style fallback, so any display rule shows up inline here.
+  it('no element the picker toggles with hidden has a display rule', async () => {
+    await start();
+    const seen = new Set<HTMLElement>();
+    const collect = () => root!.querySelectorAll<HTMLElement>('[hidden]').forEach((el) => seen.add(el));
+    collect(); // hovering
+    click($('#related-top'));
+    collect(); // locked, both scopes
+    await press('pick-again');
+    click($('article p'));
+    collect(); // locked, no stable rule
+    await press('pick-again');
+    click($('#related-top'));
+    await press('confirm');
+    collect(); // saved
+    expect(seen.size).toBeGreaterThan(5);
+    for (const el of seen) {
+      expect(el.style.display, `${el.tagName}.${el.className} [${el.getAttribute('data-part') ?? ''}]`).toBe('');
+    }
+  });
+
+  it('does not offer "Just this one" when there is no exact match', async () => {
+    await start();
+    click(document.querySelectorAll('.related-posts')[1]); // no id: only the similar rule
+    expect(part('selector').textContent).toBe('div.related-posts');
+    const exactRadio = root!.querySelector<HTMLInputElement>('input[value="exact"]')!;
+    expect(exactRadio.closest('[hidden]')).not.toBeNull();
+  });
+});
