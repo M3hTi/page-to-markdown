@@ -33,6 +33,7 @@ describe('DEFAULT_SETTINGS (#21)', () => {
       downloadImages: false,
       frontmatterTemplate: DEFAULT_FRONTMATTER_TEMPLATE,
       obsidianPreset: false,
+      rtlWrapper: true,
     });
   });
 });

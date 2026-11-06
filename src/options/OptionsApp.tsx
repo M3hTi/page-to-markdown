@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/popup/components/ui/button';
+import { Label } from '@/popup/components/ui/label';
+import { Switch } from '@/popup/components/ui/switch';
 import { HostnameCard } from '@/options/components/HostnameCard';
 import { FrontmatterTemplateCard } from '@/options/components/FrontmatterTemplateCard';
 import { useSettings } from '@/popup/hooks/useSettings';
@@ -223,6 +225,27 @@ export function OptionsApp({
             <Save aria-hidden />
             Save
           </Button>
+        </div>
+      </section>
+
+      <section className="space-y-2">
+        <header>
+          <h2 className="text-base font-semibold">Right-to-left pages</h2>
+          <p className="text-sm text-muted-foreground">
+            Persian, Arabic, Hebrew and other right-to-left content is wrapped in{' '}
+            <code>&lt;div dir=&quot;rtl&quot;&gt;</code> so Typora, Obsidian and VS Code show it
+            right-to-left. Frontmatter stays outside; left-to-right pages are never changed.
+          </p>
+        </header>
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor="rtlWrapper" className="cursor-pointer">
+            Right-to-left wrapper
+          </Label>
+          <Switch
+            id="rtlWrapper"
+            checked={settings.rtlWrapper}
+            onCheckedChange={(value) => void updateSetting('rtlWrapper', value)}
+          />
         </div>
       </section>
 

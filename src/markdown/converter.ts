@@ -159,6 +159,17 @@ export function convertToMarkdown(
     body = `# ${payload.title}\n\n${body}`;
   }
 
+  const content: string[] = [];
+  if (settings.includeToc) {
+    const toc = buildToc(body);
+    if (toc) content.push(toc);
+  }
+  content.push(body);
+  let main = content.join('\n\n');
+  // An HTML block makes renderers lay RTL content out right-to-left; the blank
+  // lines inside it keep the Markdown in between parsed as Markdown.
+  if (payload.dir === 'rtl' && settings.rtlWrapper) main = `<div dir="rtl">\n\n${main}\n\n</div>`;
+
   const parts: string[] = [];
   if (settings.includeMetadata) {
     parts.push(
@@ -170,11 +181,7 @@ export function convertToMarkdown(
       }),
     );
   }
-  if (settings.includeToc) {
-    const toc = buildToc(body);
-    if (toc) parts.push(toc);
-  }
-  parts.push(body);
+  parts.push(main);
 
   return `${parts.join('\n\n')}\n`;
 }
