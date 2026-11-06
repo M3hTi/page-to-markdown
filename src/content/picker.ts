@@ -1,4 +1,4 @@
-import { NOISE_SELECTORS } from '@/content/noise';
+import { isBuiltInNoise } from '@/content/safety';
 import { buildCandidates, coveredBy, friendlyName, type PickResult } from '@/picker/selector';
 import { addSiteSelector, getSiteOverrides, removeSiteSelector } from '@/utils/site-overrides';
 
@@ -257,7 +257,7 @@ function createPicker({ isTrusted = (event) => event.isTrusted }: PickerOptions)
     const el = path[index];
     let status: Status = 'ok';
     let pick = NO_PICK;
-    if (coveredBy(el, NOISE_SELECTORS)) status = 'noise';
+    if (isBuiltInNoise(el)) status = 'noise'; // extraction's own rule, callout asides included
     else if (coveredBy(el, rules)) status = 'rule';
     else {
       pick = buildCandidates(el, document);

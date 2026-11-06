@@ -43,6 +43,31 @@ export function removedTextShare(
   return Math.min(1, removed / baseline);
 }
 
+/** Callout boxes are often authored as <aside class="warning">; the bare
+ * `aside` noise rule must not take them (the converter turns them into alerts).
+ * Any other built-in rule (a cookie-banner class, an enclosing <nav>) still does. */
+function keptCallout(selector: string, el: Element): boolean {
+  return selector === 'aside' && calloutKind(el) !== null;
+}
+
+/**
+ * True when the built-in noise pass removes `el`, itself or through an
+ * ancestor. The same rule prepareRuleCheck applies, so the picker's "already
+ * removed automatically" agrees with extraction by construction.
+ */
+export function isBuiltInNoise(el: Element): boolean {
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    for (const selector of NOISE_SELECTORS) {
+      try {
+        if (node.matches(selector) && !keptCallout(selector, node)) return true;
+      } catch {
+        // Same tolerance as the noise pass.
+      }
+    }
+  }
+  return false;
+}
+
 export interface RuleCheck {
   /** A copy of the page after the built-in pre-clean: exactly what site rules,
    * and then Readability, run against. */
@@ -58,37 +83,19 @@ export interface RuleCheck {
 /**
  * THE site-rule size check (picker spec §5, §5a), shared by extraction and the
  * element picker so the two agree by construction. Both measure a rule
- * against the page after the built-in pre-clean (callout asides kept, noise
- * removed), never the raw document.body: on pages whose menus and footers
+ * against the page after the built-in noise pass (callout asides kept, with
+ * their original tags), never the raw document.body: on pages whose menus and footers
  * hold half the text (MDN), the raw body made the article look small enough
  * to pick, and extraction then skipped the rule every time.
  */
 export function prepareRuleCheck(doc: Document): RuleCheck {
   const copy = doc.cloneNode(true) as Document;
 
-  // Readability unconditionally deletes every <aside> from the article (its
-  // _prepArticle step calls _clean(content, "aside")), so a callout authored as
-  // <aside class="warning"> would be lost before the converter ever sees it.
-  // Rewrite callout-bearing asides to <section> (preserving the class/role hints
-  // the converter reads) BEFORE Readability runs; the remaining non-callout
-  // asides still fall through to NOISE_SELECTORS removal. <section> rather than
-  // <div> because Readability collapses a <div> that wraps a single <p> into the
-  // bare <p>, which would discard the class hint; that collapse is DIV-only, so
-  // the hint survives on a <section>.
-  for (const aside of Array.from(copy.querySelectorAll('aside'))) {
-    if (calloutKind(aside) === null) continue;
-    const section = copy.createElement('section');
-    const cls = aside.getAttribute('class');
-    if (cls) section.setAttribute('class', cls);
-    const role = aside.getAttribute('role');
-    if (role) section.setAttribute('role', role);
-    section.innerHTML = aside.innerHTML;
-    aside.replaceWith(section);
-  }
-
   for (const selector of NOISE_SELECTORS) {
     try {
-      copy.querySelectorAll(selector).forEach((el) => el.remove());
+      copy.querySelectorAll(selector).forEach((el) => {
+        if (!keptCallout(selector, el)) el.remove();
+      });
     } catch {
       // An exotic selector failure must not abort extraction.
     }

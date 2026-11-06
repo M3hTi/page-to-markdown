@@ -1,5 +1,6 @@
 import { Readability } from '@mozilla/readability';
 import type { CaptureMode, ExtractionResult } from '@/types';
+import { calloutKind } from '@/markdown/callouts';
 import { prepareRuleCheck } from '@/content/safety';
 
 // Selection capture: serialize the user's current selection straight to the
@@ -46,6 +47,28 @@ function extractPage(mode: CaptureMode = 'whole-page', siteSelectors: string[] =
     } catch {
       // An invalid site selector must not abort extraction.
     }
+  }
+
+  // Runs after site rules, so a rule picked for a callout aside still sees
+  // the <aside> it was built from (picker spec §5a).
+  // Readability unconditionally deletes every <aside> from the article (its
+  // _prepArticle step calls _clean(content, "aside")), so a callout authored as
+  // <aside class="warning"> would be lost before the converter ever sees it.
+  // Rewrite callout-bearing asides to <section> (preserving the class/role hints
+  // the converter reads) BEFORE Readability runs; the remaining non-callout
+  // asides were already removed by the noise pass. <section> rather than
+  // <div> because Readability collapses a <div> that wraps a single <p> into the
+  // bare <p>, which would discard the class hint; that collapse is DIV-only, so
+  // the hint survives on a <section>.
+  for (const aside of Array.from(clone.querySelectorAll('aside'))) {
+    if (calloutKind(aside) === null) continue;
+    const section = clone.createElement('section');
+    const cls = aside.getAttribute('class');
+    if (cls) section.setAttribute('class', cls);
+    const role = aside.getAttribute('role');
+    if (role) section.setAttribute('role', role);
+    section.innerHTML = aside.innerHTML;
+    aside.replaceWith(section);
   }
 
   // keepClasses: Readability strips class attributes by default, which would
