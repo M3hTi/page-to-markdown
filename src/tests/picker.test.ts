@@ -618,3 +618,60 @@ describe('the message states the real scope of the rule (bug A)', () => {
     expect(message()).toBe(`Remove these 3 similar links (highlighted) from future conversions of ${HOST}?`);
   });
 });
+
+describe('Confirm is disabled, and looks disabled, whenever nothing safe can be saved (bug B)', () => {
+  // Live on github.com: "Can't make a reliable rule … Try Bigger." with Confirm
+  // drawn as an active blue button. It was disabled, but nothing showed it.
+  const looksDisabled = (b: HTMLButtonElement) =>
+    b.disabled && b.style.opacity === '0.45' && b.style.cursor === 'not-allowed';
+
+  async function expectNothingSaved() {
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, composed: true });
+    (document.activeElement ?? document.body).dispatchEvent(enter);
+    await flush();
+    expect(syncSet).not.toHaveBeenCalled();
+  }
+
+  it.each([
+    ['no stable rule', async () => click($('article p'))],
+    ['too much', async () => {
+      click($('article p'));
+      key('ArrowUp'); // -> article.post-body
+    }],
+    ['already removed automatically', async () => click($('#home'))],
+  ])('%s', async (_state, act) => {
+    await start();
+    await act();
+    expect(looksDisabled(action('confirm'))).toBe(true);
+    await expectNothingSaved();
+  });
+
+  it('already a rule', async () => {
+    await start(['div.related-posts']);
+    click($('#related-p'));
+    expect(message()).toBe('You already have a rule that removes this.');
+    expect(looksDisabled(action('confirm'))).toBe(true);
+    await expectNothingSaved();
+  });
+
+  it('whole page: Confirm is hidden and disabled, and Enter saves nothing', async () => {
+    await start();
+    click(document.body);
+    expect(message()).toBe("That's the whole page. Pick something inside it.");
+    expect(action('confirm').hidden).toBe(true);
+    expect(looksDisabled(action('confirm'))).toBe(true);
+    await expectNothingSaved();
+  });
+
+  it('a savable pick has an enabled Confirm that looks enabled; Bigger/Smaller look disabled at their ends', async () => {
+    await start();
+    click($('#related-p'));
+    const confirm = action('confirm');
+    expect(confirm.disabled).toBe(false);
+    expect(confirm.style.opacity).toBe('');
+    expect(confirm.style.cursor).not.toBe('not-allowed');
+    expect(looksDisabled(action('smaller'))).toBe(true); // at the clicked element
+    expect(action('bigger').disabled).toBe(false);
+    expect(action('bigger').style.opacity).toBe('');
+  });
+});
