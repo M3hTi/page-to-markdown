@@ -1,12 +1,13 @@
 /**
  * GitHub-style heading slug: lowercase, punctuation stripped, spaces → dashes.
- * Unicode letters/numbers are kept, matching GitHub's anchor algorithm.
+ * Unicode letters, combining marks (e.g. the Persian ezafe U+0654) and numbers
+ * are kept and format characters (ZWNJ) dropped, matching github-slugger.
  */
 export function githubSlug(text: string): string {
   return text
     .trim()
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+    .replace(/[^\p{L}\p{M}\p{N}\s_-]/gu, '')
     .replace(/\s+/g, '-');
 }
 
