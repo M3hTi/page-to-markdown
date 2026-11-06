@@ -88,8 +88,8 @@ Entry points (popup only, never on restricted pages):
 | Key | Action |
 |---|---|
 | `Esc` | Cancel picking and remove the overlay (from any state, wherever focus is) |
-| `↑` / `↓` | With focus on the page: Bigger (parent) / Smaller (back down the clicked path) when an element is locked. Never scrolls the page |
-| `Enter` | With focus on the page: Confirm, when an element is locked. With focus in the panel, Enter activates the focused button as usual |
+| `↑` / `↓` | Bigger (parent) / Smaller (back down the clicked path) when an element is locked, with focus on the page or on a panel button (a pick moves focus to Confirm). Never scrolls the page. On a focused scope radio, the arrows switch the radio as usual |
+| `Enter` | Confirm, when an element is locked, with focus on the page or on Confirm. On any other panel control, Enter activates that control as usual |
 
 While the picker is active, no other key reaches the page (§8).
 
@@ -468,17 +468,27 @@ An event is *in the panel* when `event.composedPath()` contains our host.
   GitHub's `/` shortcut, for example, clicks its own search button.
   (`start()` takes an `isTrusted` test seam, because jsdom can't create
   trusted events.)
-- **Keys, with focus on the page** (not in the panel): stop *every* key from
-  reaching the page (`stopPropagation()` + `stopImmediatePropagation()` on
-  `keydown`, `keypress` and `keyup`), so no site shortcut fires. Cancel the
-  default action (`preventDefault()`) **only** for `Esc`, `↑`, `↓` and `Enter`
-  on `keydown`, so the arrows don't scroll the page and browser shortcuts
-  (Ctrl+T, Ctrl+W, Ctrl+F, F5 and so on) still work. `Esc` cancels; `↑`/`↓`
-  are Bigger/Smaller and `Enter` is Confirm when an element is locked.
-- **Keys, with focus in the panel:** keys behave normally there (buttons,
-  the scope radios' own arrow-key handling, `Enter` on the focused button).
-  The picker handles only `Esc`, which cancels from anywhere. Nothing else is
-  stopped, so page listeners may still see keys typed in the panel.
+- **Keys, wherever focus is** (on the page or in the panel): the top-level
+  window capture listener is the picker's **only** key handler. It stops
+  *every* key from reaching the page (`stopPropagation()` +
+  `stopImmediatePropagation()` on `keydown`, `keypress` and `keyup`), so no
+  site shortcut fires. No key listener lives inside the shadow root. Panel
+  controls work only through browser default behaviour (button activation,
+  Tab, the scope radios' arrow keys), which stopping propagation doesn't
+  cancel, plus this listener.
+- **Defaults cancelled** (`preventDefault()` on `keydown`) **only** for the
+  keys the picker handles, so browser shortcuts (Ctrl+T, Ctrl+W, Ctrl+F, F5
+  and so on) still work:
+  - `Esc` cancels, from anywhere.
+  - `↑`/`↓` are Bigger/Smaller (when an element is locked) and never scroll
+    the page, unless focus is on a scope radio, where they keep the radio
+    group's own behaviour.
+  - `Enter` is Confirm (when an element is locked) with focus on the page or
+    on Confirm; its default is cancelled there so Confirm runs once. On any
+    other panel control, `Enter` activates that control natively.
+- The listener can't see which panel control has focus through
+  `composedPath()` (the shadow root is closed), so it reads the root's
+  `activeElement`. A pick locked by a click moves focus to Confirm.
 - **What this blocks, and what it can't.** Our listeners join the window
   capture phase late, because they are added when picking starts. They stop
   every listener on `document` and on elements, and every window-capture

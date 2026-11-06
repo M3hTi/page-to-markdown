@@ -82,7 +82,8 @@ function click(target: Element) {
   target.dispatchEvent(event);
   return event;
 }
-function key(k: string, target: EventTarget = document.body) {
+// Keys go to the focused element, as in a browser (document.activeElement is our host when focus is in the panel).
+function key(k: string, target: EventTarget = document.activeElement ?? document.body) {
   const event = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, composed: true });
   target.dispatchEvent(event);
   return event;
@@ -378,7 +379,12 @@ describe('input handling (bug 2, spec §8)', () => {
       },
     };
   }
-  function keyEvent(type: string, k: string, target: EventTarget = document.body, init: KeyboardEventInit = {}) {
+  function keyEvent(
+    type: string,
+    k: string,
+    target: EventTarget = document.activeElement ?? document.body,
+    init: KeyboardEventInit = {},
+  ) {
     const event = new KeyboardEvent(type, { key: k, bubbles: true, cancelable: true, composed: true, ...init });
     target.dispatchEvent(event);
     return event;
@@ -400,7 +406,7 @@ describe('input handling (bug 2, spec §8)', () => {
     await start();
     const s = keyEvent('keydown', 's');
     const slash = keyEvent('keydown', '/');
-    const find = keyEvent('keydown', 'f', document.body, { ctrlKey: true });
+    const find = keyEvent('keydown', 'f', document.activeElement!, { ctrlKey: true });
     const f5 = keyEvent('keydown', 'F5');
     keyEvent('keypress', 's');
     keyEvent('keyup', 's');
@@ -427,15 +433,17 @@ describe('input handling (bug 2, spec §8)', () => {
     await start();
     click($('#related-top'));
     const radio = root!.querySelector<HTMLInputElement>('input[value="similar"]')!;
-    const up = keyEvent('keydown', 'ArrowUp', radio);
+    radio.focus();
+    const up = keyEvent('keydown', 'ArrowUp');
     expect(up.defaultPrevented).toBe(false); // the radio group's own arrow handling
     expect(part('selector').textContent).toBe('div.related-posts'); // no Bigger
-    const enter = keyEvent('keydown', 'Enter', action('pick-again'));
+    action('pick-again').focus();
+    const enter = keyEvent('keydown', 'Enter');
     expect(enter.defaultPrevented).toBe(false); // activates the focused button natively
     expect(storedRules()).toEqual({}); // not a Confirm
-    expect(keyEvent('keydown', 's', action('pick-again')).defaultPrevented).toBe(false);
+    expect(keyEvent('keydown', 's').defaultPrevented).toBe(false);
     // Esc still cancels from anywhere.
-    keyEvent('keydown', 'Escape', action('pick-again'));
+    keyEvent('keydown', 'Escape');
     expect(hosts()).toHaveLength(0);
   });
 
@@ -488,5 +496,87 @@ describe('forced inline-style fallback (item 5)', () => {
     click($('#related-top'));
     for (const el of root!.querySelectorAll<HTMLElement>('[hidden]')) expect(el.style.display).toBe('');
     expect(part('selector').textContent).toBe('div.related-posts');
+  });
+});
+
+describe('keys with a pick locked: focus is on Confirm, inside the panel (live github.com failure)', () => {
+  // After a click locks a pick, focus moves to Confirm. Live on github.com that
+  // let every key reach the page and made the arrows scroll instead of resize.
+  function pageKeys() {
+    const seen: string[] = [];
+    const record = (e: Event) => seen.push(`${e.type}:${(e as KeyboardEvent).key}`);
+    for (const type of ['keydown', 'keypress', 'keyup']) document.addEventListener(type, record);
+    return {
+      seen,
+      remove: () => {
+        for (const type of ['keydown', 'keypress', 'keyup']) document.removeEventListener(type, record);
+      },
+    };
+  }
+  function send(type: string, k: string) {
+    const event = new KeyboardEvent(type, { key: k, bubbles: true, cancelable: true, composed: true });
+    (document.activeElement ?? document.body).dispatchEvent(event);
+    return event;
+  }
+
+  it('a click that locks a pick moves focus to Confirm, inside the picker', async () => {
+    await start();
+    click($('#related-top'));
+    expect(document.activeElement).toBe(hosts()[0]);
+    expect(root!.activeElement).toBe(action('confirm'));
+  });
+
+  it('s, / and t do not reach the page while a pick is locked', async () => {
+    const page = pageKeys();
+    await start();
+    click($('#related-top'));
+    for (const k of ['s', '/', 't']) {
+      send('keydown', k);
+      send('keypress', k);
+      send('keyup', k);
+    }
+    expect(page.seen).toEqual([]);
+    expect(message()).toContain('Remove this box'); // still locked, nothing else happened
+    page.remove();
+  });
+
+  it('↑/↓ with focus on Confirm change the pick and cancel scrolling, unseen by the page', async () => {
+    const page = pageKeys();
+    await start();
+    click($('#related-p'));
+    expect(part('selector').textContent).toBe('#related-p');
+    const up = send('keydown', 'ArrowUp');
+    expect(up.defaultPrevented).toBe(true);
+    expect(part('selector').textContent).toBe('div.related-posts');
+    const down = send('keydown', 'ArrowDown');
+    expect(down.defaultPrevented).toBe(true);
+    expect(part('selector').textContent).toBe('#related-p');
+    expect(page.seen).toEqual([]);
+    page.remove();
+  });
+
+  it('↑/↓ on a focused scope radio keep the radio group\'s own behaviour', async () => {
+    await start();
+    click($('#related-top'));
+    root!.querySelector<HTMLInputElement>('input[value="similar"]')!.focus();
+    const up = send('keydown', 'ArrowUp');
+    expect(up.defaultPrevented).toBe(false);
+    expect(part('selector').textContent).toBe('div.related-posts'); // no Bigger
+  });
+
+  it('Enter on Confirm confirms; Tab keeps its default (moves through the panel), unseen by the page', async () => {
+    const page = pageKeys();
+    await start();
+    click($('#related-top'));
+    const tab = send('keydown', 'Tab');
+    expect(tab.defaultPrevented).toBe(false);
+    action('confirm').focus();
+    const enter = send('keydown', 'Enter');
+    await flush();
+    expect(enter.defaultPrevented).toBe(true); // handled once, by the picker: no second native click
+    expect(storedRules()).toEqual({ [HOST]: ['div.related-posts'] });
+    expect(message()).toBe('Saved. Open Page to Markdown again to see the cleaner result.');
+    expect(page.seen).toEqual([]);
+    page.remove();
   });
 });

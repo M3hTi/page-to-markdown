@@ -425,27 +425,30 @@ function createPicker({ isTrusted = (event) => event.isTrusted, forceInlineStyle
     }
   };
 
-  // Keys (spec §8). Focus on the page: no key reaches the page, so no site
-  // shortcut fires; only Esc, the arrows and Enter have their default
-  // cancelled, so browser shortcuts (Ctrl+T/W/F, F5) keep working. Focus in
-  // our panel: keys behave normally there; only Esc is handled (cancel).
+  // Keys (spec §8). This is the picker's ONLY key handler. Every key stops
+  // here, wherever focus is, so no page listener (no site shortcut) sees it.
+  // Stopping propagation doesn't cancel defaults, so our panel controls still
+  // work natively: button activation, Tab, the radios' arrow keys. Defaults
+  // are cancelled only for the keys the picker itself handles, so browser
+  // shortcuts (Ctrl+T/W/F, F5) keep working.
   const onKey = (event: KeyboardEvent) => {
-    const keydown = event.type === 'keydown';
-    if (keydown && event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      event.stopImmediatePropagation();
-      teardown();
-      return;
-    }
-    if (ours(event)) return;
     event.stopPropagation();
     event.stopImmediatePropagation();
-    if (!keydown || !OWN_KEYS.has(event.key)) return;
-    event.preventDefault();
-    if (state.kind !== 'locked') return;
-    if (event.key === 'Enter') void save();
-    else resize(event.key === 'ArrowUp' ? 1 : -1);
+    if (event.type !== 'keydown' || !OWN_KEYS.has(event.key)) return;
+    // composedPath() can't see into our closed root; root.activeElement can.
+    const focused = ours(event) ? root.activeElement : null;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      teardown();
+    } else if (event.key === 'Enter') {
+      if (focused && focused !== confirm) return; // activates the focused control natively
+      event.preventDefault(); // on the page or on Confirm: confirm once, no second native click
+      void save();
+    } else {
+      if (focused instanceof HTMLInputElement && focused.type === 'radio') return; // its own arrows
+      event.preventDefault(); // never scroll the page
+      resize(event.key === 'ArrowUp' ? 1 : -1);
+    }
   };
 
   let frame = 0;
