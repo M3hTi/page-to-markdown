@@ -302,6 +302,16 @@ function createPicker({ isTrusted = (event) => event.isTrusted, forceInlineStyle
     }
   }
 
+  // A disabled button must also look disabled. Neither styling path has a
+  // :disabled rule (the inline fallback can't express one), so this writes the
+  // look inline, which both paths honour.
+  function setEnabled(button: HTMLButtonElement, enabled: boolean) {
+    button.disabled = !enabled;
+    const normal = inline ? (STYLES[button.className as StyleName] as Record<string, string>) : {};
+    button.style.opacity = enabled ? normal.opacity ?? '' : '0.45';
+    button.style.cursor = enabled ? normal.cursor ?? '' : 'not-allowed';
+  }
+
   function render() {
     const locked = state.kind === 'locked' ? state : null;
     const ok = locked?.status === 'ok';
@@ -336,10 +346,10 @@ function createPicker({ isTrusted = (event) => event.isTrusted, forceInlineStyle
     similarRadio.input.checked = locked?.choice === 'similar';
 
     sizeWrap.hidden = !locked;
-    bigger.disabled = !locked || locked.index >= locked.path.length - 1;
-    smaller.disabled = !locked || locked.index === 0;
+    setEnabled(bigger, !!locked && locked.index < locked.path.length - 1);
+    setEnabled(smaller, !!locked && locked.index > 0);
     confirm.hidden = !locked;
-    confirm.disabled = !ok || locked!.saving;
+    setEnabled(confirm, ok && !locked!.saving);
     pickAgain.hidden = !locked;
     cancel.hidden = state.kind === 'saved';
     undo.hidden = pickAnother.hidden = done.hidden = state.kind !== 'saved';
