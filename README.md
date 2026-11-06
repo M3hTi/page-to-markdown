@@ -20,6 +20,24 @@ A Chrome extension (Manifest V3) that converts the active webpage into clean, re
   - **Download Images** — default **off**. On download, saves every image referenced in the output beside the `.md` and rewrites the links to relative paths. See [Privacy](#privacy).
   - **Auto-generate on Open** — the popup converts the page immediately on open (the toolbar's **Regenerate** re-runs it); off restores the v1 click-to-generate flow. A pending context-menu selection capture always takes precedence.
   - **Obsidian Preset** — default **off**. Pins Include Metadata, Preserve Images and Download Images on, for the `<slug>/<slug>.md` + `<slug>/assets/` layout a vault can swallow whole. Pinned switches show their forced value and stop responding; your stored choices are untouched, so switching the preset off restores them. Callouts already emit as GitHub alerts, which Obsidian renders natively, and filenames are wikilink-safe for every export, so there is nothing else to flip. No vault detection, no `obsidian://` URIs.
+- **Right-to-left pages** — Persian, Arabic, Hebrew and other right-to-left content is laid out right-to-left in Typora, Obsidian, VS Code and GitHub. Extraction reports the direction of what it captured: for a whole page, the direction of the content Readability picked (its nearest `dir` attribute), falling back to `<html dir>`; for a selection, the computed direction where the selection sits, so an RTL quote on an English page is RTL and vice versa. RTL output is wrapped like this, with frontmatter first and outside the wrapper:
+
+  ```markdown
+  ---
+  title: "…"
+  ---
+
+  <div dir="rtl">
+
+  ## Table of Contents
+  …
+  # Title
+  …body…
+
+  </div>
+  ```
+
+  The blank lines inside the `<div>` keep the Markdown in between rendered as Markdown. The setting is **Right-to-left wrapper** on the options page (right-click the icon → Options), on by default; turn it off to get plain Markdown with no wrapper. Left-to-right pages are never changed, byte for byte. Copy, Download, batch export and the Obsidian preset all produce the same wrapped output, and the popup's Preview shows RTL content right-to-left. Table-of-contents anchors follow GitHub's format for non-Latin headings too: Persian combining marks such as the ezafe `ٔ` are kept, and zero-width non-joiners (ZWNJ) are dropped from anchors while staying in the text.
 - **Frontmatter template** — the options page carries an editable YAML block, saved automatically half a second after you stop typing, and at once when you leave the box or close the tab. A failed save is shown under the box. Substitutes `{{title}}`, `{{url}}`, `{{date}}`, and `{{byline}}` (plain string replacement, no template engine); values are escaped for double-quoted YAML scalars. Must be `---`-fenced — an invalid template is ignored, the export falls back to the default block, and the popup says so once.
 - **Per-site extraction overrides** — an options page (right-click the icon → Options, or the "Manage per-site overrides →" link in the popup) where you map a hostname to extra CSS selectors removed before Readability runs, on top of the built-in noise stripping. Exact hostname match only; validated and quota-guarded at save time. As a safety net, a rule whose matches would remove more than half of a page's text is skipped for that conversion rather than emptying the export. After converting, the popup shows how many of the site's rules ran and how many were skipped ("2 removal rules active on this site · 1 skipped…"). If the rules change in another tab while the page is open, it reloads them. If you have unsaved edits, it keeps them and shows a banner offering to load the latest instead, and closing the tab with unsaved edits asks first.
 - **Batch export** — a dedicated page (popup → "Export open tabs →") listing the http(s) tabs in the current window with checkboxes. Tabs convert one at a time, each reporting its own status, and a tab that fails or has no readable content is skipped rather than aborting the batch. Output is either one `.md` per tab or a single file whose sections are split by a rule (frontmatter omitted there — YAML only means anything at the top of a file). Images are never downloaded in a batch, whatever the per-page toggle says.
@@ -153,6 +171,7 @@ The whole folder can be moved into an Obsidian vault as a unit and the images st
 - With **Download Images** on, the `.md` is written *after* the images settle, because Chrome corrects an image's extension to match its actual bytes and the links have to match. Closing the popup mid-save therefore loses the `.md`, though the images still land. Images still in flight after 15 s keep the requested name, which is the one case where a link can go stale.
 - A third-party download manager (IDM, FDM, and similar) that registers `chrome.downloads.onDeterminingFilename` overrides the filename this extension asks for, which flattens the export into your downloads root under the server's own names (and can give the `.md` a random ID for a name). The extension detects images saved outside `<slug>/assets/`. It links them to their web URLs instead of a missing folder, and the download toast says another extension changed where downloads go. Disable that extension to use **Download Images**.
 - Readability targets article-like pages; web apps, dashboards, and image-heavy pages may yield little or no content.
+- Text direction comes from `dir` attributes on the whole-page path: a page that sets right-to-left only through CSS (`direction: rtl`, no `dir` attribute) is treated as left-to-right there. Selections use the browser's computed direction.
 - Tables with `rowspan`/`colspan` or nested tables are downgraded to plain-text lines (GFM cannot express them).
 - Language auto-detection is heuristic; ambiguous snippets are left untagged by design (relevance < 5).
 - The popup bundle is ~600 kB minified (highlight.js + react-markdown dominate); fine for an extension popup but flagged by Vite's chunk-size warning.
