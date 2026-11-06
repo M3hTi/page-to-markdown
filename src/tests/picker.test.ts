@@ -448,3 +448,18 @@ describe('input handling (bug 2, spec §8)', () => {
     window.removeEventListener('keydown', early, true);
   });
 });
+
+describe('"already removed automatically" agrees with extraction for asides (item 3)', () => {
+  it('a callout aside is not reported as removed; a plain sidebar aside still is', async () => {
+    document.body.innerHTML = `<main><article class="post-body"><h1>Closures</h1>${ARTICLE}
+      <aside class="warning" id="callout"><p>Reserved words must not be used.</p></aside></article>
+      <aside class="sidebar" id="plain"><p>Popular posts this week.</p></aside></main>`;
+    await start();
+    click($('#callout'));
+    expect(message()).not.toBe('This is already removed automatically. No rule needed.');
+    expect(part('selector').textContent).toBe('#callout');
+    await press('pick-again');
+    click($('#plain'));
+    expect(message()).toBe('This is already removed automatically. No rule needed.');
+  });
+});

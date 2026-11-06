@@ -272,9 +272,14 @@ export function coveredBy(el: Element, selectors: string[]): string | null; // f
 Panel default: `similar` when it exists (most junk repeats: ad slots, "related"
 cards). Otherwise `exact`. The radio only shows when both exist and differ.
 
-`coveredBy(el, NOISE_SELECTORS)` gives the "already removed automatically"
-state. `coveredBy(el, existingRulesForHost)` gives the "already a rule" state.
-Both check ancestors too, because removing a parent removes the child.
+`isBuiltInNoise(el)` (`content/safety.ts`) gives the "already removed
+automatically" state. It is the same rule the extraction noise pass applies,
+so the two agree by construction: callout asides (`<aside class="warning">`)
+are exempt from the bare `aside` rule, because extraction keeps them for the
+converter. Any other built-in rule (a `cookie-banner` class, an enclosing
+`<nav>`) still removes them. `coveredBy(el, existingRulesForHost)` gives the
+"already a rule" state. Both check ancestors too, because removing a parent
+removes the child.
 
 ## 5a. Extraction-time safety check (`extract.ts`)
 
@@ -298,12 +303,15 @@ export function prepareRuleCheck(doc: Document): {
 };
 ```
 
-**What it measures against: the page after the built-in pre-clean**, not
-`document.body`. `prepareRuleCheck` clones the page and runs the built-in
-pre-clean on the clone (callout `<aside>`s rewritten to `<section>`s, then
-`NOISE_SELECTORS` removed). That clone is exactly what site rules, and then
-Readability, run against. The baseline is that clone's body text, measured
-once with whitespace collapsed.
+**What it measures against: the page after the built-in noise pass**, not
+`document.body`. `prepareRuleCheck` clones the page and removes
+`NOISE_SELECTORS` from the clone, except that callout asides are exempt from
+the bare `aside` rule (see `isBuiltInNoise`, §5). That clone is exactly what
+site rules run against. Callout asides keep their `<aside>` tag until after
+the site rules, so a rule picked for one (`aside.warning`) matches it. Only
+then does extraction rewrite them to `<section>`s for Readability, which
+would otherwise delete every `<aside>`. The baseline is that clone's body
+text, measured once with whitespace collapsed.
 
 *Why:* site rules never see the navigation, sidebars and footers the
 built-in pass has already removed, so a share measured against the raw
