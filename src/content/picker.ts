@@ -137,6 +137,8 @@ function chosenSelector(locked: Locked): string | null {
 export interface PickerOptions {
   /** Test seam: jsdom can't create trusted events. Defaults to event.isTrusted. */
   isTrusted?: (event: Event) => boolean;
+  /** Test hook: skip the constructable stylesheet and style inline (the CSP fallback). */
+  forceInlineStyles?: boolean;
 }
 
 let active: (() => void) | null = null;
@@ -146,7 +148,7 @@ function start(options: PickerOptions = {}): void {
   active = createPicker(options);
 }
 
-function createPicker({ isTrusted = (event) => event.isTrusted }: PickerOptions): () => void {
+function createPicker({ isTrusted = (event) => event.isTrusted, forceInlineStyles = false }: PickerOptions): () => void {
   const hostname = location.hostname;
   let rules: string[] = [];
   getSiteOverrides().then(
@@ -234,13 +236,15 @@ function createPicker({ isTrusted = (event) => event.isTrusted }: PickerOptions)
 
   // --- Styling: constructable stylesheet first, inline styles as the fallback.
   let adopted = false;
-  try {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(PICKER_CSS);
-    (root as ShadowRoot & { adoptedStyleSheets: CSSStyleSheet[] }).adoptedStyleSheets = [sheet];
-    adopted = true;
-  } catch {
-    // Older engine or a page that broke the constructor: fall through.
+  if (!forceInlineStyles) {
+    try {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(PICKER_CSS);
+      (root as ShadowRoot & { adoptedStyleSheets: CSSStyleSheet[] }).adoptedStyleSheets = [sheet];
+      adopted = true;
+    } catch {
+      // Older engine or a page that broke the constructor: fall through.
+    }
   }
   if (!adopted || window.getComputedStyle(panel).position !== 'fixed') {
     inline = true;

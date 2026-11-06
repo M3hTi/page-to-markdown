@@ -463,3 +463,30 @@ describe('"already removed automatically" agrees with extraction for asides (ite
     expect(message()).toBe('This is already removed automatically. No rule needed.');
   });
 });
+
+describe('forced inline-style fallback (item 5)', () => {
+  it('forceInlineStyles skips the stylesheet even where it would apply, and styles inline', async () => {
+    const sheets: string[] = [];
+    vi.stubGlobal('CSSStyleSheet', class {
+      replaceSync(css: string) {
+        sheets.push(css);
+      }
+    });
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element) =>
+      el.getAttribute('data-part') === 'panel' ? ({ position: 'fixed' } as CSSStyleDeclaration) : real(el),
+    );
+    (picker.start as (o: object) => void)({ isTrusted: () => true, forceInlineStyles: true });
+    await flush();
+
+    expect(sheets).toEqual([]);
+    expect((root as unknown as { adoptedStyleSheets?: unknown[] }).adoptedStyleSheets ?? []).toEqual([]);
+    expect(part('panel').style.position).toBe('fixed');
+    expect(part('hover').style.border).toContain('solid');
+    expect(action('confirm').style.background).not.toBe('');
+    // The fallback path still keeps hidden controls hidden (bug 1).
+    click($('#related-top'));
+    for (const el of root!.querySelectorAll<HTMLElement>('[hidden]')) expect(el.style.display).toBe('');
+    expect(part('selector').textContent).toBe('div.related-posts');
+  });
+});
