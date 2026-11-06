@@ -23,7 +23,8 @@ const GENERIC =
 export function isStableToken(token: string): boolean {
   if (!SAFE_IDENT.test(token) || token.length > 40) return false;
   if (/^(css|sc|jsx|svelte|astro|emotion)-/.test(token)) return false; // CSS-in-JS
-  if (/__[A-Za-z0-9]{5,}$/.test(token)) return false; // CSS modules hash
+  // CSS-modules hash: `__` + 5+ chars with a digit or capital (BEM's block__element has neither)
+  if (/__(?=[a-z]*[0-9A-Z])[A-Za-z0-9]{5,}$/.test(token)) return false;
   if (/\d{4,}/.test(token)) return false; // ad-12345678, ember1234
   // any -/_ segment of 5+ chars mixing letters and digits: "3fGh2", "a1b2c"
   return !token.split(/[-_]/).some((s) => s.length >= 5 && /\d/.test(s) && /[a-z]/i.test(s));
