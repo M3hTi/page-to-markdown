@@ -109,6 +109,8 @@ const PICKER_CSS = Object.entries(STYLES)
   .join('');
 
 const MAX_TINTS = 50;
+const KEY_EVENTS = ['keydown', 'keypress', 'keyup'] as const;
+const OWN_KEYS = new Set(['Escape', 'ArrowUp', 'ArrowDown', 'Enter']);
 const BLOCKED = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'dblclick', 'contextmenu', 'pointermove', 'mousemove'];
 
 type Status = 'ok' | 'noise' | 'rule' | 'too-much' | 'no-stable';
@@ -132,14 +134,19 @@ function chosenSelector(locked: Locked): string | null {
   return (locked.choice === 'similar' ? similar ?? exact : exact ?? similar)?.selector ?? null;
 }
 
-let active: (() => void) | null = null;
-
-function start(): void {
-  if (active) return; // a second click on the popup link must not stack overlays
-  active = createPicker();
+export interface PickerOptions {
+  /** Test seam: jsdom can't create trusted events. Defaults to event.isTrusted. */
+  isTrusted?: (event: Event) => boolean;
 }
 
-function createPicker(): () => void {
+let active: (() => void) | null = null;
+
+function start(options: PickerOptions = {}): void {
+  if (active) return; // a second click on the popup link must not stack overlays
+  active = createPicker(options);
+}
+
+function createPicker({ isTrusted = (event) => event.isTrusted }: PickerOptions): () => void {
   const hostname = location.hostname;
   let rules: string[] = [];
   getSiteOverrides().then(
@@ -407,26 +414,34 @@ function createPicker(): () => void {
       hovered = event.target;
       render();
     }
-    if (event.type === 'click' && event.target instanceof Element) onPageClick(event.target);
+    // A page script's synthetic click (GitHub's "/" clicks its search button)
+    // is blocked like any other, but only the user's own click picks.
+    if (event.type === 'click' && event.target instanceof Element && isTrusted(event)) {
+      onPageClick(event.target);
+    }
   };
 
+  // Keys (spec §8). Focus on the page: no key reaches the page, so no site
+  // shortcut fires; only Esc, the arrows and Enter have their default
+  // cancelled, so browser shortcuts (Ctrl+T/W/F, F5) keep working. Focus in
+  // our panel: keys behave normally there; only Esc is handled (cancel).
   const onKey = (event: KeyboardEvent) => {
-    const swallow = () => {
+    const keydown = event.type === 'keydown';
+    if (keydown && event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
-    };
-    if (event.key === 'Escape') {
-      swallow();
       teardown();
-    } else if (state.kind === 'locked' && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
-      swallow();
-      resize(event.key === 'ArrowUp' ? 1 : -1);
-    } else if (event.key === 'Enter' && state.kind === 'locked' && !ours(event)) {
-      // Inside the panel, Enter already activates the focused button.
-      swallow();
-      void save();
+      return;
     }
+    if (ours(event)) return;
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    if (!keydown || !OWN_KEYS.has(event.key)) return;
+    event.preventDefault();
+    if (state.kind !== 'locked') return;
+    if (event.key === 'Enter') void save();
+    else resize(event.key === 'ArrowUp' ? 1 : -1);
   };
 
   let frame = 0;
@@ -439,14 +454,14 @@ function createPicker(): () => void {
   };
 
   for (const type of BLOCKED) window.addEventListener(type, onPointer, true);
-  window.addEventListener('keydown', onKey, true);
+  for (const type of KEY_EVENTS) window.addEventListener(type, onKey, true);
   window.addEventListener('scroll', onViewportChange, true);
   window.addEventListener('resize', onViewportChange);
   window.addEventListener('pagehide', teardown);
 
   function teardown() {
     for (const type of BLOCKED) window.removeEventListener(type, onPointer, true);
-    window.removeEventListener('keydown', onKey, true);
+    for (const type of KEY_EVENTS) window.removeEventListener(type, onKey, true);
     window.removeEventListener('scroll', onViewportChange, true);
     window.removeEventListener('resize', onViewportChange);
     window.removeEventListener('pagehide', teardown);
@@ -463,7 +478,7 @@ function createPicker(): () => void {
 // executeScript({ func }), the same two-step pattern as content/extract.js.
 declare global {
   interface Window {
-    __pageToMarkdownPicker?: { start(): void };
+    __pageToMarkdownPicker?: { start(options?: PickerOptions): void };
   }
 }
 window.__pageToMarkdownPicker = { start };

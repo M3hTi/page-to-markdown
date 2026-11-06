@@ -87,9 +87,11 @@ Entry points (popup only, never on restricted pages):
 
 | Key | Action |
 |---|---|
-| `Esc` | Cancel picking and remove the overlay (from any state) |
-| `↑` / `↓` | Bigger (parent) / Smaller (back down the clicked path) |
-| `Enter` | Confirm (when an element is locked and focus is in the panel) |
+| `Esc` | Cancel picking and remove the overlay (from any state, wherever focus is) |
+| `↑` / `↓` | With focus on the page: Bigger (parent) / Smaller (back down the clicked path) when an element is locked. Never scrolls the page |
+| `Enter` | With focus on the page: Confirm, when an element is locked. With focus in the panel, Enter activates the focused button as usual |
+
+While the picker is active, no other key reaches the page (§8).
 
 The panel's buttons are real `<button>`s in tab order. Status changes are
 announced through an `aria-live="polite"` region. Picking an element with the
@@ -448,21 +450,36 @@ you."*
 
 Listeners go on `window` in the **capture** phase for `pointermove`,
 `pointerdown`, `pointerup`, `mousedown`, `mouseup`, `click`, `auxclick`,
-`contextmenu` and `keydown`:
+`dblclick`, `contextmenu`, `mousemove`, `keydown`, `keypress` and `keyup`.
+An event is *in the panel* when `event.composedPath()` contains our host.
 
-- If `event.composedPath()` contains our host, it is a panel interaction. Let
-  it through.
-- Otherwise call `preventDefault()`, `stopPropagation()` and
-  `stopImmediatePropagation()`. For `keydown`, swallow only the keys we use
-  (`Esc`, `↑`, `↓`, `Enter`). Every other key still behaves normally.
+- **Pointer events:** in the panel, let them through. Otherwise call
+  `preventDefault()`, `stopPropagation()` and `stopImmediatePropagation()`.
+  A blocked `click` becomes a pick **only if `event.isTrusted`**. A page
+  script's synthetic click is blocked like any other but never picked:
+  GitHub's `/` shortcut, for example, clicks its own search button.
+  (`start()` takes an `isTrusted` test seam, because jsdom can't create
+  trusted events.)
+- **Keys, with focus on the page** (not in the panel): stop *every* key from
+  reaching the page (`stopPropagation()` + `stopImmediatePropagation()` on
+  `keydown`, `keypress` and `keyup`), so no site shortcut fires. Cancel the
+  default action (`preventDefault()`) **only** for `Esc`, `↑`, `↓` and `Enter`
+  on `keydown`, so the arrows don't scroll the page and browser shortcuts
+  (Ctrl+T, Ctrl+W, Ctrl+F, F5 and so on) still work. `Esc` cancels; `↑`/`↓`
+  are Bigger/Smaller and `Enter` is Confirm when an element is locked.
+- **Keys, with focus in the panel:** keys behave normally there (buttons,
+  the scope radios' own arrow-key handling, `Enter` on the focused button).
+  The picker handles only `Esc`, which cancels from anywhere. Nothing else is
+  stopped, so page listeners may still see keys typed in the panel.
 - **What this blocks, and what it can't.** Our listeners join the window
   capture phase late, because they are added when picking starts. They stop
   every listener on `document` and on elements, and every window-capture
   listener added *after* ours. They **cannot stop page listeners added
-  earlier on `window` in the capture phase**: those run first. Some routers
-  and analytics scripts register exactly there. `preventDefault()` still stops
-  the browser's own link navigation, but an early listener that navigates
-  through script, or reacts to a key like GitHub's `/`, still runs. So "links
+  earlier on `window` in the capture phase**: those still see pointer events
+  and keys first. Some routers and analytics scripts register exactly there.
+  `preventDefault()` still stops the browser's own link navigation, but an
+  early listener that navigates through script, or reacts to a key, still
+  runs. So "links
   don't navigate and page handlers don't fire" is a **QA check, not a
   guarantee** (§11). If QA finds a site where it matters, the documented
   workaround is to Cancel, and the follow-up is to look at `pointerdown`
