@@ -206,7 +206,7 @@ describe('states (§3)', () => {
     await start();
     click($('#related-top'));
     expect(message()).toBe(
-      `Remove this box · Related articles First related. from future conversions of ${HOST}?`,
+      `Remove these 2 similar boxes (highlighted) from future conversions of ${HOST}?`,
     );
     expect(action('confirm').disabled).toBe(false);
     expect(shown(part('choice'))).toBe(true);
@@ -536,7 +536,7 @@ describe('keys with a pick locked: focus is on Confirm, inside the panel (live g
       send('keyup', k);
     }
     expect(page.seen).toEqual([]);
-    expect(message()).toContain('Remove this box'); // still locked, nothing else happened
+    expect(message()).toContain('Remove these 2 similar boxes'); // still locked, nothing else happened
     page.remove();
   });
 
@@ -578,5 +578,43 @@ describe('keys with a pick locked: focus is on Confirm, inside the panel (live g
     expect(message()).toBe('Saved. Open Page to Markdown again to see the cleaner result.');
     expect(page.seen).toEqual([]);
     page.remove();
+  });
+});
+
+describe('the message states the real scope of the rule (bug A)', () => {
+  // Live on github.com: "Remove this link · README.md" while 34 links were
+  // tinted and the saved rule would remove all of them.
+  it('when only a similar candidate exists, the message gives the count', async () => {
+    await start();
+    click(document.querySelectorAll('.related-posts')[1]); // no id: only div.related-posts (2)
+    expect(shown(part('choice'))).toBe(false); // no radio, the count still shows
+    expect(message()).toBe(`Remove these 2 similar boxes (highlighted) from future conversions of ${HOST}?`);
+  });
+
+  it('switching to "Just this one" makes it singular, and back to similar plural again', async () => {
+    await start();
+    click($('#related-top'));
+    root!.querySelector<HTMLInputElement>('input[value="exact"]')!.click();
+    expect(message()).toBe(
+      `Remove this box · Related articles First related. from future conversions of ${HOST}?`,
+    );
+    root!.querySelector<HTMLInputElement>('input[value="similar"]')!.click();
+    expect(message()).toBe(`Remove these 2 similar boxes (highlighted) from future conversions of ${HOST}?`);
+  });
+
+  it('an exact-only pick stays singular', async () => {
+    await start();
+    click($('#related-p'));
+    expect(part('selector').textContent).toBe('#related-p');
+    expect(message()).toBe(`Remove this paragraph · First related. from future conversions of ${HOST}?`);
+  });
+
+  it('pluralises other kinds, e.g. links', async () => {
+    document.body.innerHTML = `<main><article class="post-body">${ARTICLE}</article>
+      <ul><li><a class="file-link" href="#a">a.md</a></li><li><a class="file-link" href="#b">b.md</a></li>
+      <li><a class="file-link" href="#c">c.md</a></li></ul></main>`;
+    await start();
+    click(document.querySelectorAll('.file-link')[1]);
+    expect(message()).toBe(`Remove these 3 similar links (highlighted) from future conversions of ${HOST}?`);
   });
 });
