@@ -185,7 +185,11 @@ function createPicker(): () => void {
     'aria-label': 'Page to Markdown: remove parts of this page',
   });
   const message = make('p', 'message', { 'data-part': 'message', 'aria-live': 'polite' });
-  const choice = make('div', 'choice', { 'data-part': 'choice', role: 'radiogroup' });
+  // Flex rows sit in unstyled wrappers that carry `hidden`: an author display
+  // rule on the row itself would override [hidden] and keep it visible.
+  const choiceWrap = make('div', null, { 'data-part': 'choice' });
+  const choice = make('div', 'choice', { role: 'radiogroup' });
+  choiceWrap.append(choice);
   const radio = (value: 'exact' | 'similar') => {
     const label = make('label', null);
     const input = make('input', null, { type: 'radio', name: 'scope', value });
@@ -200,10 +204,12 @@ function createPicker(): () => void {
   const similarRadio = radio('similar');
   exactRadio.text.textContent = 'Just this one';
   choice.append(exactRadio.label, similarRadio.label);
+  const sizeWrap = make('div', null);
   const sizeRow = make('div', 'row');
   const bigger = button('bigger', 'Bigger');
   const smaller = button('smaller', 'Smaller');
   sizeRow.append(bigger, smaller);
+  sizeWrap.append(sizeRow);
   const actionRow = make('div', 'row');
   const confirm = button('confirm', 'Confirm', 'primary');
   const pickAgain = button('pick-again', 'Pick again');
@@ -215,7 +221,7 @@ function createPicker(): () => void {
   const advanced = make('details', 'advanced', { 'data-part': 'advanced' });
   const code = make('code', 'code', { 'data-part': 'selector' });
   advanced.append(make('summary', null, {}, 'Advanced'), code);
-  panel.append(message, choice, sizeRow, actionRow, advanced);
+  panel.append(message, choiceWrap, sizeWrap, actionRow, advanced);
   root.append(tints, hover, panel);
   document.documentElement.append(host);
 
@@ -306,12 +312,12 @@ function createPicker(): () => void {
     }
 
     const { exact, similar } = locked?.pick ?? NO_PICK;
-    choice.hidden = !(ok && exact && similar && exact.selector !== similar.selector);
+    choiceWrap.hidden = !(ok && exact && similar && exact.selector !== similar.selector);
     if (similar) similarRadio.text.textContent = `All ${similar.matchCount} similar items (highlighted)`;
     exactRadio.input.checked = locked?.choice === 'exact';
     similarRadio.input.checked = locked?.choice === 'similar';
 
-    sizeRow.hidden = !locked;
+    sizeWrap.hidden = !locked;
     bigger.disabled = !locked || locked.index >= locked.path.length - 1;
     smaller.disabled = !locked || locked.index === 0;
     confirm.hidden = !locked;
