@@ -5,7 +5,7 @@ import { SITE_OVERRIDES_STORAGE_KEY } from '@/utils/site-overrides';
 // shadow DOM but no layout, so these tests cover structure, state, events and
 // storage; real overlay placement and CSP are manual QA (§11).
 
-type Picker = { start(): void };
+type Picker = { start(options?: { isTrusted?: (event: Event) => boolean }): void };
 let picker: Picker;
 let root: ShadowRoot | null;
 let stored: Record<string, unknown>;
@@ -66,7 +66,8 @@ async function flush() {
 }
 async function start(rules?: string[]) {
   if (rules) stored[SITE_OVERRIDES_STORAGE_KEY] = { [HOST]: rules };
-  picker.start();
+  // jsdom can't create trusted events; tests act as the user, so their clicks count as trusted.
+  picker.start({ isTrusted: () => true });
   await flush(); // existing rules load
 }
 
@@ -147,16 +148,6 @@ describe('event handling (§8)', () => {
     window.removeEventListener('click', early, true);
   });
 
-  it('swallows only its own keys: Escape is blocked from the page, other keys pass', async () => {
-    const onKey = vi.fn();
-    document.addEventListener('keydown', onKey);
-    await start();
-    key('s');
-    expect(onKey).toHaveBeenCalledTimes(1);
-    key('Escape');
-    expect(onKey).toHaveBeenCalledTimes(1);
-    document.removeEventListener('keydown', onKey);
-  });
 
   it('panel buttons still work while page clicks are blocked', async () => {
     await start();
@@ -372,5 +363,88 @@ describe('controls hidden with the hidden attribute are really hidden (bug 1)', 
     expect(part('selector').textContent).toBe('div.related-posts');
     const exactRadio = root!.querySelector<HTMLInputElement>('input[value="exact"]')!;
     expect(exactRadio.closest('[hidden]')).not.toBeNull();
+  });
+});
+
+describe('input handling (bug 2, spec §8)', () => {
+  function pageKeyListeners() {
+    const seen: string[] = [];
+    const record = (e: Event) => seen.push(`${e.type}:${(e as KeyboardEvent).key}`);
+    for (const type of ['keydown', 'keypress', 'keyup']) document.addEventListener(type, record);
+    return {
+      seen,
+      remove: () => {
+        for (const type of ['keydown', 'keypress', 'keyup']) document.removeEventListener(type, record);
+      },
+    };
+  }
+  function keyEvent(type: string, k: string, target: EventTarget = document.body, init: KeyboardEventInit = {}) {
+    const event = new KeyboardEvent(type, { key: k, bubbles: true, cancelable: true, composed: true, ...init });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  it('a script (untrusted) click is blocked but never becomes a pick', async () => {
+    const onClick = vi.fn();
+    $('#related-top').addEventListener('click', onClick);
+    picker.start(); // the real trust check: jsdom's dispatched events are untrusted
+    await flush();
+    const event = click($('#related-top'));
+    expect(event.defaultPrevented).toBe(true);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(message()).toContain("Click the part of the page you don't want"); // still hovering
+  });
+
+  it('with focus on the page, no key reaches page listeners; browser shortcuts keep their default', async () => {
+    const page = pageKeyListeners();
+    await start();
+    const s = keyEvent('keydown', 's');
+    const slash = keyEvent('keydown', '/');
+    const find = keyEvent('keydown', 'f', document.body, { ctrlKey: true });
+    const f5 = keyEvent('keydown', 'F5');
+    keyEvent('keypress', 's');
+    keyEvent('keyup', 's');
+    expect(page.seen).toEqual([]);
+    expect([s, slash, find, f5].map((e) => e.defaultPrevented)).toEqual([false, false, false, false]);
+    page.remove();
+  });
+
+  it('cancels the default only for Esc, the arrows and Enter', async () => {
+    await start();
+    expect(keyEvent('keydown', 'ArrowDown').defaultPrevented).toBe(true); // hovering: no page scroll
+    click($('#related-p'));
+    expect(keyEvent('keydown', 'ArrowUp').defaultPrevented).toBe(true); // locked: Bigger
+    expect(part('selector').textContent).toBe('div.related-posts');
+    const enter = keyEvent('keydown', 'Enter');
+    expect(enter.defaultPrevented).toBe(true);
+    await flush();
+    expect(message()).toBe('Saved. Open Page to Markdown again to see the cleaner result.');
+    expect(keyEvent('keydown', 'Escape').defaultPrevented).toBe(true);
+    expect(hosts()).toHaveLength(0);
+  });
+
+  it('with focus in the panel, keys behave normally there and are not turned into picker actions', async () => {
+    await start();
+    click($('#related-top'));
+    const radio = root!.querySelector<HTMLInputElement>('input[value="similar"]')!;
+    const up = keyEvent('keydown', 'ArrowUp', radio);
+    expect(up.defaultPrevented).toBe(false); // the radio group's own arrow handling
+    expect(part('selector').textContent).toBe('div.related-posts'); // no Bigger
+    const enter = keyEvent('keydown', 'Enter', action('pick-again'));
+    expect(enter.defaultPrevented).toBe(false); // activates the focused button natively
+    expect(storedRules()).toEqual({}); // not a Confirm
+    expect(keyEvent('keydown', 's', action('pick-again')).defaultPrevented).toBe(false);
+    // Esc still cancels from anywhere.
+    keyEvent('keydown', 'Escape', action('pick-again'));
+    expect(hosts()).toHaveLength(0);
+  });
+
+  it('documented limit: a window capture key listener added BEFORE start() still sees keys first', async () => {
+    const early = vi.fn();
+    window.addEventListener('keydown', early, true);
+    await start();
+    keyEvent('keydown', 's');
+    expect(early).toHaveBeenCalledTimes(1);
+    window.removeEventListener('keydown', early, true);
   });
 });
