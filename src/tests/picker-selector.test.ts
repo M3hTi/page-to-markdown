@@ -258,3 +258,23 @@ describe('friendlyName (§3)', () => {
     expect(friendlyName(document.querySelector(`main > ${selector}`)!)).toBe(expected);
   });
 });
+
+describe('BEM element classes are not mistaken for CSS-modules hashes (item 4)', () => {
+  // `block__element` is ordinary BEM; a CSS-modules hash after `__` mixes in a
+  // digit or an uppercase letter. Seen on MDN: layout__content was rejected.
+  it.each(['layout__content', 'card__title', 'site-header__nav-item', 'post__body'])('accepts %j', (cls) => {
+    expect(isStableClass(cls)).toBe(true);
+  });
+
+  it.each(['Header_nav__3fGh2', 'Header_nav__aBcDe', 'button__x9kLm', 'title__ABCDE'])(
+    'still rejects the hash %j',
+    (cls) => {
+      expect(isStableClass(cls)).toBe(false);
+    },
+  );
+
+  it('a BEM class becomes a rule', () => {
+    page('<div class="card__title"><p>Promo title.</p></div>');
+    expect(pick($('.card__title')).exact?.selector).toBe('div.card__title');
+  });
+});
