@@ -46,6 +46,9 @@ export interface Settings {
   /** Pin the export to Obsidian conventions (P3-2). Overrides the knobs in
    *  OBSIDIAN_PRESET without overwriting what the user stored. */
   obsidianPreset: boolean;
+  /** Wrap right-to-left content in <div dir="rtl"> so Markdown renderers lay
+   * it out RTL. Frontmatter stays outside. LTR content is never touched. */
+  rtlWrapper: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -58,6 +61,7 @@ export const DEFAULT_SETTINGS: Settings = {
   downloadImages: false,
   frontmatterTemplate: DEFAULT_FRONTMATTER_TEMPLATE,
   obsidianPreset: false,
+  rtlWrapper: true,
 };
 
 /** Per-site extraction overrides (P2-1): hostname -> extra CSS selectors
