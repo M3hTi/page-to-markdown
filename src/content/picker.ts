@@ -1,5 +1,5 @@
 import { isBuiltInNoise } from '@/content/safety';
-import { buildCandidates, coveredBy, friendlyName, type PickResult } from '@/picker/selector';
+import { buildCandidates, coveredBy, friendlyName, type Candidate, type PickResult } from '@/picker/selector';
 import { addSiteSelector, getSiteOverrides, removeSiteSelector } from '@/utils/site-overrides';
 
 /*
@@ -128,11 +128,12 @@ type State =
 
 const NO_PICK: PickResult = { exact: null, similar: null };
 
-/** The selector a locked pick would save, by the chosen scope. */
-function chosenSelector(locked: Locked): string | null {
+/** The candidate a locked pick would save, by the chosen scope. */
+function chosen(locked: Locked): Candidate | null {
   const { exact, similar } = locked.pick;
-  return (locked.choice === 'similar' ? similar ?? exact : exact ?? similar)?.selector ?? null;
+  return locked.choice === 'similar' ? similar ?? exact : exact ?? similar;
 }
+const chosenSelector = (locked: Locked) => chosen(locked)?.selector ?? null;
 
 export interface PickerOptions {
   /** Test seam: jsdom can't create trusted events. Defaults to event.isTrusted. */
@@ -311,8 +312,14 @@ function createPicker({ isTrusted = (event) => event.isTrusted, forceInlineStyle
     else if (state.kind === 'saved') message.textContent = COPY.saved;
     else if (locked!.error) message.textContent = locked!.error;
     else if (ok) {
+      // The sentence states what the rule removes: every match, not just the click.
       const name = friendlyName(locked!.path[locked!.index]);
-      message.textContent = `Remove this ${name[0].toLowerCase()}${name.slice(1)} from future conversions of ${hostname}?`;
+      const count = chosen(locked!)?.matchCount ?? 1;
+      const kind = name.split(' · ')[0].toLowerCase();
+      message.textContent =
+        count > 1
+          ? `Remove these ${count} similar ${kind.endsWith('x') ? `${kind}es` : `${kind}s`} (highlighted) from future conversions of ${hostname}?`
+          : `Remove this ${name[0].toLowerCase()}${name.slice(1)} from future conversions of ${hostname}?`;
     } else {
       message.textContent = {
         noise: COPY.noise,

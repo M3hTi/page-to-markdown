@@ -104,8 +104,9 @@ keyboard.
 | State | Text |
 |---|---|
 | Hovering | "Click the part of the page you don't want in your Markdown. Esc to cancel." |
-| Locked, 1 match | "Remove this **{friendly name}** from future conversions of **{hostname}**?" |
-| Locked, N matches | radio: "Just this one" / "All {N} similar items (highlighted)" |
+| Locked, chosen rule matches 1 | "Remove this **{friendly name}** from future conversions of **{hostname}**?" |
+| Locked, chosen rule matches N > 1 | "Remove these **{N} similar {kind}s** (highlighted) from future conversions of **{hostname}**?" The count is always stated, whether or not the radio is shown |
+| Both scopes exist | radio: "Just this one" / "All {N} similar items (highlighted)". The sentence follows the chosen scope |
 | No stable rule | "Can't make a reliable rule for this exact part. Try **Bigger**." (Confirm disabled) |
 | Already built-in | "This is already removed automatically. No rule needed." (Confirm disabled) |
 | Already a rule | "You already have a rule that removes this." (Confirm disabled) |
